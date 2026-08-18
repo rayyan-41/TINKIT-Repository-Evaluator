@@ -1,0 +1,109 @@
+package output
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/rayyan-41/Tinkit/internal/schema"
+)
+
+func TestRenderManifestMarkdown_Deterministic(t *testing.T) {
+	m := &schema.TinkitManifest{
+		TinkitSchemaVersion: schema.TinkitSchemaVersion,
+		Run: schema.RunInfo{RunNumber: 1, CommitSHA: "abc123", Branch: "main", Mode: "complete", DurationSecs: 60},
+		Categories: map[string]schema.CategoryInfo{
+			"security": {Status: schema.StatusSucceeded, TotalFindings: 5, Path: ".tinkit/latest/security.json"},
+		},
+	}
+
+	out1 := RenderManifestMarkdown(m)
+	out2 := RenderManifestMarkdown(m)
+	if out1 != out2 {
+		t.Error("markdown rendering not deterministic")
+	}
+}
+
+func TestRenderManifestMarkdown_ContainsCategories(t *testing.T) {
+	m := &schema.TinkitManifest{
+		TinkitSchemaVersion: schema.TinkitSchemaVersion,
+		Run: schema.RunInfo{RunNumber: 1, CommitSHA: "abc", Branch: "main", Mode: "complete"},
+		Categories: map[string]schema.CategoryInfo{
+			"security": {Status: schema.StatusSucceeded, TotalFindings: 3, Path: "security.json"},
+			"api":      {Status: schema.StatusSucceeded, TotalEndpoints: 10, GroupedBy: "route_prefix", Path: "api/_index.json"},
+		},
+	}
+
+	out := RenderManifestMarkdown(m)
+	if !strings.Contains(out, "security") {
+		t.Error("missing security category")
+	}
+	if !strings.Contains(out, "10 endpoints") {
+		t.Error("missing api endpoint count")
+	}
+}
+
+func TestRenderCategoryMarkdown_Empty(t *testing.T) {
+	shard := &schema.CategoryShard{
+		Category: "secrets",
+		Status:   schema.StatusSucceededEmpty,
+	}
+	out := RenderCategoryMarkdown(shard)
+	if !strings.Contains(out, "No findings") {
+		t.Error("should indicate no findings")
+	}
+}
+
+func TestRenderCategoryMarkdown_WithFindings(t *testing.T) {
+	shard := &schema.CategoryShard{
+		Category: "security",
+		Status:   schema.StatusSucceeded,
+		Findings: []schema.Finding{
+			{ID: "abc123", Severity: "high", File: "src/app.py", LineStart: 10, LineEnd: 12, RuleID: "sqli", Message: "SQL injection"},
+		},
+	}
+	out := RenderCategoryMarkdown(shard)
+	if !strings.Contains(out, "high") {
+		t.Error("missing severity")
+	}
+	if !strings.Contains(out, "SQL injection") {
+		t.Error("missing message")
+	}
+}
+
+func TestRenderAPIIndexMarkdown(t *testing.T) {
+	index := &schema.APIIndex{
+		Category:           "api",
+		GroupedBy:          "route_prefix",
+		GroupingConfidence: "high",
+		TotalEndpoints:     20,
+		Shards: []schema.APIShardRef{
+			{Name: "auth", Count: 5, Path: "shards/auth.json"},
+		},
+	}
+	out := RenderAPIIndexMarkdown(index)
+	if !strings.Contains(out, "route_prefix") {
+		t.Error("missing grouping strategy")
+	}
+	if !strings.Contains(out, "auth") {
+		t.Error("missing shard name")
+	}
+}
+
+func TestRenderDiffMarkdown(t *testing.T) {
+	d := &schema.TinkitDiff{
+		Compared: schema.DiffCompared{From: "T1", To: "T2"},
+		Summary:  schema.DiffSummary{New: 1, Resolved: 0, Modified: 0, Unchanged: 5},
+		Categories: map[string]schema.DiffCategory{
+			"security": {
+				New: []schema.Finding{{RuleID: "sqli", Severity: "high", File: "app.py", Message: "new finding"}},
+			},
+		},
+	}
+	out := RenderDiffMarkdown(d)
+	if !strings.Contains(out, "1 new") {
+		t.Error("missing new count")
+	}
+	if !strings.Contains(out, "sqli") {
+		t.Error("missing rule ID")
+	}
+}
