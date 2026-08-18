@@ -9,6 +9,7 @@ import (
 	"github.com/rayyan-41/Tinkit/internal/config"
 	"github.com/rayyan-41/Tinkit/internal/engine"
 	"github.com/rayyan-41/Tinkit/internal/schema"
+	"github.com/rayyan-41/Tinkit/internal/tools"
 	"github.com/spf13/cobra"
 )
 
@@ -43,6 +44,14 @@ and archives a copy to .tinkit/runs/.`,
 
 		lockPath := filepath.Join(repoPath, "tinkit.lock")
 		lock, _ := config.LoadLock(lockPath)
+
+		if lock != nil {
+			platform := tools.DetectPlatform()
+			if err := tools.VerifyCache(repoPath, lock, platform); err != nil {
+				fmt.Fprintf(os.Stderr, "Lockfile mismatch (exit code 4): %v\n", err)
+				os.Exit(4)
+			}
+		}
 
 		result, err := engine.RunScan(repoPath, check, lock, cfg)
 		if err != nil {
