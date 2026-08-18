@@ -1,1 +1,5 @@
 .commandcode
+dist/
+tinkit
+tinkit.exe
+.tinkit/
