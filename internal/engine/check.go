@@ -1,0 +1,445 @@
+package engine
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/rayyan-41/Tinkit/internal/config"
+	"github.com/rayyan-41/Tinkit/internal/engine/detector"
+	"github.com/rayyan-41/Tinkit/internal/engine/detector/rules"
+	"github.com/rayyan-41/Tinkit/internal/schema"
+)
+
+func RunCheck(repoPath string, cfg *config.TinkitConfig) (*schema.TinkitCheck, error) {
+	start := time.Now()
+
+	absPath, err := filepath.Abs(repoPath)
+	if err != nil {
+		return nil, fmt.Errorf("resolving path: %w", err)
+	}
+
+	repoInfo := getRepoInfo(absPath)
+
+	stats, err := computeStats(absPath)
+	if err != nil {
+		return nil, fmt.Errorf("computing stats: %w", err)
+	}
+
+	allRules, err := rules.LoadAllRules()
+	if err != nil {
+		return nil, fmt.Errorf("loading detector rules: %w", err)
+	}
+
+	var detectors []detector.Detector
+	for _, rule := range allRules {
+		detectors = append(detectors, detector.NewRuleDetector(rule))
+	}
+
+	registry := detector.NewRegistry(detectors)
+	detResults, err := registry.RunAll(absPath)
+	if err != nil {
+		return nil, fmt.Errorf("running detectors: %w", err)
+	}
+
+	frameworks := buildFrameworks(detResults)
+
+	classification := ClassifyStructure(absPath)
+
+	if len(cfg.CustomDetectors) > 0 {
+		customResults := RunCustomDetectors(absPath, cfg.CustomDetectors)
+		classification = ApplyCustomDetectors(classification, customResults)
+	}
+
+	applicability := buildApplicability(detResults, stats, cfg)
+
+	customApplicability := BuildCustomApplicability(RunCustomDetectors(absPath, cfg.CustomDetectors))
+	for k, v := range customApplicability {
+		if _, exists := applicability[k]; !exists {
+			applicability[k] = v
+		}
+	}
+
+	estimate := computeEstimate(stats)
+
+	duration := time.Since(start)
+
+	check := &schema.TinkitCheck{
+		TinkitSchemaVersion: schema.TinkitSchemaVersion,
+		CheckID:             uuid.New().String(),
+		GeneratedAt:         time.Now().UTC().Format(time.RFC3339),
+		DurationMs:          duration.Milliseconds(),
+		Repo:                repoInfo,
+		Stats:               stats,
+		FrameworksDetected:  frameworks,
+		CodeOrganization: schema.CodeOrganization{
+			Style:                     classification.Style,
+			Confidence:                classification.Confidence,
+			Signals:                   classification.Signals,
+			RecommendedGroupingStrategy: classification.GroupingStrategy,
+		},
+		Applicability: applicability,
+		Estimate:      estimate,
+	}
+
+	return check, nil
+}
+
+func getRepoInfo(repoPath string) schema.RepoInfo {
+	info := schema.RepoInfo{
+		Path:   repoPath,
+		Branch: "unknown",
+	}
+
+	cmd := exec.Command("git", "-C", repoPath, "rev-parse", "HEAD")
+	if output, err := cmd.Output(); err == nil {
+		info.CommitSHA = strings.TrimSpace(string(output))
+	}
+
+	cmd = exec.Command("git", "-C", repoPath, "rev-parse", "--abbrev-ref", "HEAD")
+	if output, err := cmd.Output(); err == nil {
+		info.Branch = strings.TrimSpace(string(output))
+	}
+
+	cmd = exec.Command("git", "-C", repoPath, "status", "--porcelain")
+	if output, err := cmd.Output(); err == nil {
+		info.IsDirty = len(strings.TrimSpace(string(output))) > 0
+	}
+
+	return info
+}
+
+func computeStats(repoPath string) (schema.RepoStats, error) {
+	stats := schema.RepoStats{}
+	langMap := make(map[string]*schema.Language)
+	var largestFiles []schema.LargestFile
+	maxDepth := 0
+
+	err := filepath.Walk(repoPath, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return nil
+		}
+		if shouldSkipDir(path) {
+			return filepath.SkipDir
+		}
+
+		relPath, _ := filepath.Rel(repoPath, path)
+		depth := strings.Count(relPath, string(filepath.Separator))
+		if depth > maxDepth {
+			maxDepth = depth
+		}
+
+		if info.IsDir() {
+			return nil
+		}
+
+		stats.TotalFiles++
+
+		ext := filepath.Ext(path)
+		lang := extensionToLanguage(ext)
+		if lang == "" {
+			return nil
+		}
+
+		loc, err := countLines(path)
+		if err != nil {
+			return nil
+		}
+
+		stats.TotalLOC += loc
+
+		if _, ok := langMap[lang]; !ok {
+			langMap[lang] = &schema.Language{Name: lang}
+		}
+		langMap[lang].LOC += loc
+		langMap[lang].FileCount++
+
+		if len(largestFiles) < 10 || loc > largestFiles[len(largestFiles)-1].LOC {
+			largestFiles = append(largestFiles, schema.LargestFile{Path: relPath, LOC: loc})
+			if len(largestFiles) > 10 {
+				sortLargestFiles(largestFiles)
+				largestFiles = largestFiles[:10]
+			}
+		}
+
+		return nil
+	})
+
+	if err != nil {
+		return stats, err
+	}
+
+	stats.DirectoryDepth = maxDepth
+
+	for _, lang := range langMap {
+		if stats.TotalLOC > 0 {
+			lang.Percent = float64(lang.LOC) / float64(stats.TotalLOC) * 100
+		}
+		stats.Languages = append(stats.Languages, *lang)
+	}
+
+	sortLanguages(stats.Languages)
+	sortLargestFiles(largestFiles)
+	stats.LargestFiles = largestFiles
+
+	return stats, nil
+}
+
+func countLines(path string) (int, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+
+	count := 0
+	buf := make([]byte, 32*1024)
+	for {
+		n, err := f.Read(buf)
+		if n > 0 {
+			for _, b := range buf[:n] {
+				if b == '\n' {
+					count++
+				}
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+	if count == 0 {
+		count = 1
+	}
+	return count, nil
+}
+
+func extensionToLanguage(ext string) string {
+	langMap := map[string]string{
+		".py": "Python", ".pyw": "Python",
+		".js": "JavaScript", ".jsx": "JavaScript", ".mjs": "JavaScript",
+		".ts": "TypeScript", ".tsx": "TypeScript",
+		".go": "Go",
+		".java": "Java",
+		".rb": "Ruby",
+		".rs": "Rust",
+		".c": "C", ".h": "C",
+		".cpp": "C++", ".cxx": "C++", ".cc": "C++", ".hpp": "C++",
+		".cs": "C#",
+		".php": "PHP",
+		".swift": "Swift",
+		".kt": "Kotlin", ".kts": "Kotlin",
+	}
+	return langMap[ext]
+}
+
+func sortLanguages(langs []schema.Language) {
+	for i := 1; i < len(langs); i++ {
+		for j := i; j > 0 && langs[j].LOC > langs[j-1].LOC; j-- {
+			langs[j], langs[j-1] = langs[j-1], langs[j]
+		}
+	}
+}
+
+func sortLargestFiles(files []schema.LargestFile) {
+	for i := 1; i < len(files); i++ {
+		for j := i; j > 0 && files[j].LOC > files[j-1].LOC; j-- {
+			files[j], files[j-1] = files[j-1], files[j]
+		}
+	}
+}
+
+func buildFrameworks(detResults map[string]detector.DetectionResult) []schema.Framework {
+	var frameworks []schema.Framework
+	for name, result := range detResults {
+		if result.Status == schema.StatusSucceeded {
+			frameworks = append(frameworks, schema.Framework{
+				Name:       name,
+				Category:   "api",
+				Confidence: result.Confidence,
+				Signals:    result.Signals,
+			})
+		}
+	}
+	return frameworks
+}
+
+func buildApplicability(detResults map[string]detector.DetectionResult, stats schema.RepoStats, cfg *config.TinkitConfig) map[string]schema.ApplicabilityEntry {
+	applicability := make(map[string]schema.ApplicabilityEntry)
+
+	hasPython := false
+	hasJS := false
+	hasManifests := false
+	for _, lang := range stats.Languages {
+		if lang.Name == "Python" {
+			hasPython = true
+		}
+		if lang.Name == "JavaScript" || lang.Name == "TypeScript" {
+			hasJS = true
+		}
+	}
+
+	for name, result := range detResults {
+		if result.Status == schema.StatusSucceeded {
+			if name == "requirements.txt" || name == "package.json" || name == "go.mod" {
+				hasManifests = true
+			}
+		}
+	}
+
+	if cfg.Stages.Security {
+		if hasPython || hasJS || hasManifests {
+			applicability["security"] = schema.ApplicabilityEntry{
+				Status: schema.StatusSucceeded,
+				Tools:  []string{"semgrep"},
+				Reason: "code detected",
+			}
+		} else {
+			applicability["security"] = schema.ApplicabilityEntry{
+				Status: schema.StatusNotApplicable,
+				Reason: "no supported languages detected",
+			}
+		}
+	}
+
+	if cfg.Stages.Secrets {
+		applicability["secrets"] = schema.ApplicabilityEntry{
+			Status: schema.StatusSucceeded,
+			Tools:  []string{"trufflehog"},
+			Reason: "always applicable",
+		}
+	}
+
+	if cfg.Stages.SCA {
+		if hasManifests {
+			applicability["sca"] = schema.ApplicabilityEntry{
+				Status: schema.StatusSucceeded,
+				Tools:  []string{"osv-scanner"},
+				Reason: "manifest files found",
+			}
+		} else {
+			applicability["sca"] = schema.ApplicabilityEntry{
+				Status: schema.StatusNotApplicable,
+				Reason: "no manifest files found",
+			}
+		}
+	}
+
+	if cfg.Stages.Platforms {
+		hasIaC := false
+		for name, result := range detResults {
+			if result.Status == schema.StatusSucceeded && (name == "Terraform" || name == "Dockerfile" || name == "Kubernetes" || name == "CloudFormation") {
+				hasIaC = true
+				break
+			}
+		}
+		if hasIaC {
+			applicability["platforms"] = schema.ApplicabilityEntry{
+				Status: schema.StatusSucceeded,
+				Tools:  []string{"checkov"},
+				Reason: "IaC files detected",
+			}
+		} else {
+			applicability["platforms"] = schema.ApplicabilityEntry{
+				Status: schema.StatusNotApplicable,
+				Reason: "no IaC files detected",
+			}
+		}
+	}
+
+	if cfg.Stages.DB {
+		hasORM := false
+		for name, result := range detResults {
+			if result.Status == schema.StatusSucceeded && isORM(name) {
+				hasORM = true
+				break
+			}
+		}
+		if hasORM {
+			applicability["db"] = schema.ApplicabilityEntry{
+				Status: schema.StatusSucceeded,
+				Tools:  []string{"orm-introspect"},
+				Reason: "ORM detected",
+			}
+		} else {
+			applicability["db"] = schema.ApplicabilityEntry{
+				Status: schema.StatusNotApplicable,
+				Reason: "no ORM detected",
+			}
+		}
+	}
+
+	if cfg.Stages.API {
+		hasFramework := false
+		for name, result := range detResults {
+			if result.Status == schema.StatusSucceeded && isWebFramework(name) {
+				hasFramework = true
+				break
+			}
+		}
+		if hasFramework {
+			applicability["api"] = schema.ApplicabilityEntry{
+				Status: schema.StatusSucceeded,
+				Tools:  []string{"openapi-native"},
+				Reason: "web framework detected",
+			}
+		} else {
+			applicability["api"] = schema.ApplicabilityEntry{
+				Status: schema.StatusNotApplicable,
+				Reason: "no web framework detected",
+			}
+		}
+	}
+
+	if cfg.Stages.CallGraph {
+		applicability["call_graph"] = schema.ApplicabilityEntry{
+			Status: schema.StatusSucceeded,
+			Tools:  []string{"semgrep"},
+			Reason: "fallback: codeql not enabled",
+		}
+	}
+
+	return applicability
+}
+
+func isORM(name string) bool {
+	orms := map[string]bool{
+		"SQLAlchemy": true, "Prisma": true, "Django ORM": true,
+		"TypeORM": true, "Hibernate": true, "ActiveRecord": true,
+	}
+	return orms[name]
+}
+
+func isWebFramework(name string) bool {
+	frameworks := map[string]bool{
+		"FastAPI": true, "Django": true, "Flask": true,
+		"Express": true, "NestJS": true, "Spring Boot": true,
+		"Ruby on Rails": true,
+	}
+	return frameworks[name]
+}
+
+func computeEstimate(stats schema.RepoStats) schema.Estimate {
+	if stats.TotalLOC < 100000 {
+		return schema.Estimate{
+			RecommendedMode:         "complete",
+			EstimatedDurationSeconds: stats.TotalLOC / 300,
+			Reasoning:               "repo under 100k LOC; full-depth run is feasible",
+		}
+	} else if stats.TotalLOC < 500000 {
+		return schema.Estimate{
+			RecommendedMode:         "complete",
+			EstimatedDurationSeconds: stats.TotalLOC / 200,
+			Reasoning:               "mid-size repo; full-depth run recommended",
+		}
+	} else {
+		return schema.Estimate{
+			RecommendedMode:         "fast",
+			EstimatedDurationSeconds: stats.TotalLOC / 500,
+			Reasoning:               "large repo; consider fast mode or incremental scanning",
+		}
+	}
+}

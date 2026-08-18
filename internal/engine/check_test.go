@@ -1,0 +1,111 @@
+package engine
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/rayyan-41/Tinkit/internal/config"
+	"github.com/rayyan-41/Tinkit/internal/schema"
+)
+
+func TestRunCheck_PythonFastAPI(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "main.py"), []byte("from fastapi import FastAPI\napp = FastAPI()\n"), 0644)
+	os.WriteFile(filepath.Join(dir, "requirements.txt"), []byte("fastapi\n"), 0644)
+
+	cfg := config.DefaultConfig()
+	check, err := RunCheck(dir, cfg)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if check.Stats.TotalFiles == 0 {
+		t.Error("expected files found")
+	}
+	if check.Stats.TotalLOC == 0 {
+		t.Error("expected LOC > 0")
+	}
+	if check.Repo.Path == "" {
+		t.Error("expected repo path")
+	}
+	if check.CodeOrganization.Style == "" {
+		t.Error("expected code organization style")
+	}
+	if check.Applicability == nil {
+		t.Error("expected applicability map")
+	}
+	if check.Estimate.RecommendedMode == "" {
+		t.Error("expected recommended mode")
+	}
+}
+
+func TestRunCheck_EmptyRepo(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config.DefaultConfig()
+	check, err := RunCheck(dir, cfg)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if check.Stats.TotalFiles != 0 {
+		t.Errorf("expected 0 files, got %d", check.Stats.TotalFiles)
+	}
+}
+
+func TestRunCheck_WithCustomDetectors(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "billing"), 0755)
+	os.WriteFile(filepath.Join(dir, "billing", "invoice.py"), []byte("def create_invoice():\n    pass\n"), 0644)
+
+	cfg := config.DefaultConfig()
+	cfg.CustomDetectors = []config.CustomDetector{
+		{
+			Name:        "billing-domain",
+			Category:    "api",
+			GrepPattern: "billing|invoice",
+			MatchType:   "filename_stem",
+		},
+	}
+
+	check, err := RunCheck(dir, cfg)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if check.CodeOrganization.Style == "" {
+		t.Error("expected code organization style")
+	}
+}
+
+func TestComputeStats(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "app.py"), []byte("line1\nline2\nline3\n"), 0644)
+	os.WriteFile(filepath.Join(dir, "main.js"), []byte("console.log('hi')\n"), 0644)
+
+	stats, err := computeStats(dir)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if stats.TotalFiles != 2 {
+		t.Errorf("expected 2 files, got %d", stats.TotalFiles)
+	}
+	if stats.TotalLOC == 0 {
+		t.Error("expected LOC > 0")
+	}
+	if len(stats.Languages) == 0 {
+		t.Error("expected languages detected")
+	}
+}
+
+func TestComputeEstimate(t *testing.T) {
+	stats := schema.RepoStats{TotalLOC: 50000}
+	est := computeEstimate(stats)
+	if est.RecommendedMode != "complete" {
+		t.Errorf("expected 'complete' for small repo, got %q", est.RecommendedMode)
+	}
+
+	stats = schema.RepoStats{TotalLOC: 600000}
+	est = computeEstimate(stats)
+	if est.RecommendedMode != "fast" {
+		t.Errorf("expected 'fast' for large repo, got %q", est.RecommendedMode)
+	}
+}
