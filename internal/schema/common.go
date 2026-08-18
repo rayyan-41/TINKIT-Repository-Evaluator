@@ -1,0 +1,102 @@
+package schema
+
+type Finding struct {
+	ID         string   `json:"id"`
+	SourceTool string   `json:"source_tool"`
+	RuleID     string   `json:"rule_id"`
+	Severity   string   `json:"severity,omitempty"`
+	CWE        []string `json:"cwe,omitempty"`
+	File       string   `json:"file"`
+	LineStart  int      `json:"line_start"`
+	LineEnd    int      `json:"line_end"`
+	Message    string   `json:"message"`
+	FirstSeen  string   `json:"first_seen,omitempty"`
+	Verified   *bool    `json:"verified,omitempty"`
+}
+
+type Endpoint struct {
+	Method       string `json:"method"`
+	Path         string `json:"path"`
+	Handler      string `json:"handler"`
+	File         string `json:"file"`
+	AuthRequired bool   `json:"auth_required"`
+}
+
+type CallEdge struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+type Commit struct {
+	SHA          string `json:"sha"`
+	Message      string `json:"message"`
+	Author       string `json:"author"`
+	Date         string `json:"date"`
+	FilesChanged int    `json:"files_changed"`
+}
+
+type Package struct {
+	Name           string          `json:"name"`
+	Version        string          `json:"version"`
+	Ecosystem      string          `json:"ecosystem"`
+	Vulnerabilities []Vulnerability `json:"vulnerabilities,omitempty"`
+}
+
+type Vulnerability struct {
+	ID          string `json:"id"`
+	Severity    string `json:"severity"`
+	FixedVersion string `json:"fixed_version,omitempty"`
+}
+
+type TableSchema struct {
+	Source  string             `json:"source"`
+	Tables  []Table            `json:"tables"`
+}
+
+type Table struct {
+	Name          string         `json:"name"`
+	Columns       []Column       `json:"columns"`
+	Relationships []Relationship `json:"relationships,omitempty"`
+}
+
+type Column struct {
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	PrimaryKey  bool   `json:"primary_key,omitempty"`
+}
+
+type Relationship struct {
+	ToTable string `json:"to_table"`
+	Type    string `json:"type"`
+}
+
+type Language struct {
+	Name      string  `json:"name"`
+	LOC       int     `json:"loc"`
+	FileCount int     `json:"file_count"`
+	Percent   float64 `json:"percent"`
+}
+
+type LargestFile struct {
+	Path string `json:"path"`
+	LOC  int    `json:"loc"`
+}
+
+type Framework struct {
+	Name       string   `json:"name"`
+	Category   string   `json:"category"`
+	Confidence Confidence `json:"confidence"`
+	Signals    []string `json:"signals"`
+}
+
+type ToolVersion struct {
+	BinaryVersion  string `json:"binary_version"`
+	DatasetVersion string `json:"dataset_version,omitempty"`
+	Enabled        *bool  `json:"enabled,omitempty"`
+}
+
+type ApplicabilityEntry struct {
+	Status  Status   `json:"status"`
+	Tools   []string `json:"tools"`
+	Reason  string   `json:"reason"`
+}
