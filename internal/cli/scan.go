@@ -1,8 +1,14 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 
+	"github.com/rayyan-41/Tinkit/internal/config"
+	"github.com/rayyan-41/Tinkit/internal/engine"
+	"github.com/rayyan-41/Tinkit/internal/schema"
 	"github.com/spf13/cobra"
 )
 
@@ -15,7 +21,42 @@ var scanCmd = &cobra.Command{
 and tinkit.lock. Executes all applicable stages. Writes tinkit.json, tinkit.md,
 and archives a copy to .tinkit/runs/.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		fmt.Println("tinkit scan (not yet implemented)")
+		cfg, err := config.LoadConfig(cfgFile)
+		if err != nil {
+			return fmt.Errorf("loading config: %w", err)
+		}
+
+		if scanMode != "" {
+			cfg.Mode = scanMode
+		}
+
+		checkPath := filepath.Join(repoPath, "tinkit.check.json")
+		checkData, err := os.ReadFile(checkPath)
+		if err != nil {
+			return fmt.Errorf("reading tinkit.check.json: %w (run 'tinkit check' first)", err)
+		}
+
+		check := &schema.TinkitCheck{}
+		if err := json.Unmarshal(checkData, check); err != nil {
+			return fmt.Errorf("parsing tinkit.check.json: %w", err)
+		}
+
+		lockPath := filepath.Join(repoPath, "tinkit.lock")
+		lock, _ := config.LoadLock(lockPath)
+
+		result, err := engine.RunScan(repoPath, check, lock, cfg)
+		if err != nil {
+			if stageErr, ok := err.(*engine.ScanStageError); ok {
+				fmt.Fprintf(os.Stderr, "Scan failed: stage %s — %s\n", stageErr.Category, stageErr.Reason)
+				os.Exit(3)
+			}
+			return fmt.Errorf("running scan: %w", err)
+		}
+
+		fmt.Printf("Scan complete: run T%d\n", result.Manifest.Run.RunNumber)
+		fmt.Printf("Categories scanned: %d\n", len(result.Manifest.Categories))
+		fmt.Printf("Output: tinkit.json, tinkit.md, .tinkit/latest/\n")
+
 		return nil
 	},
 }

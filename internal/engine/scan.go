@@ -1,0 +1,373 @@
+package engine
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/rayyan-41/Tinkit/internal/adapters"
+	"github.com/rayyan-41/Tinkit/internal/config"
+	"github.com/rayyan-41/Tinkit/internal/output"
+	"github.com/rayyan-41/Tinkit/internal/schema"
+)
+
+type ScanResult struct {
+	Manifest *schema.TinkitManifest
+	LatestDir string
+}
+
+func RunScan(repoPath string, check *schema.TinkitCheck, lock *config.TinkitLock, cfg *config.TinkitConfig) (*ScanResult, error) {
+	absPath, err := filepath.Abs(repoPath)
+	if err != nil {
+		return nil, fmt.Errorf("resolving path: %w", err)
+	}
+
+	registry := adapters.NewRegistry([]adapters.Adapter{
+		adapters.NewGitAdapter(),
+	})
+
+	ctx := context.Background()
+	if cfg.Timeouts.PerStageSeconds > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(cfg.Timeouts.PerStageSeconds)*time.Second)
+		defer cancel()
+	}
+
+	maxParallel := 4
+	if cfg.Concurrency.MaxParallelStages != "auto" {
+		fmt.Sscanf(cfg.Concurrency.MaxParallelStages, "%d", &maxParallel)
+	}
+
+	opts := adapters.RunOptions{
+		ExcludePatterns: cfg.Exclude,
+	}
+
+	results, err := registry.RunAll(ctx, check, absPath, opts, maxParallel)
+	if err != nil {
+		return nil, fmt.Errorf("running adapters: %w", err)
+	}
+
+	for _, result := range results {
+		if result.Status == schema.StatusFailed {
+			return nil, &ScanStageError{
+				Category: result.Category,
+				Reason:   result.Reason,
+			}
+		}
+	}
+
+	tinkitDir := filepath.Join(absPath, ".tinkit")
+	latestDir := filepath.Join(tinkitDir, "latest")
+
+	if err := os.RemoveAll(latestDir); err != nil {
+		return nil, fmt.Errorf("cleaning latest dir: %w", err)
+	}
+	if err := os.MkdirAll(latestDir, 0755); err != nil {
+		return nil, fmt.Errorf("creating latest dir: %w", err)
+	}
+
+	manifest, err := buildManifest(check, cfg, results, lock)
+	if err != nil {
+		return nil, fmt.Errorf("building manifest: %w", err)
+	}
+
+	if err := writeCategoryShards(latestDir, results, check); err != nil {
+		return nil, fmt.Errorf("writing shards: %w", err)
+	}
+
+	if err := output.WriteManifest(absPath, manifest); err != nil {
+		return nil, fmt.Errorf("writing manifest: %w", err)
+	}
+
+	if err := writeMarkdownProjections(absPath, latestDir, results, manifest); err != nil {
+		return nil, fmt.Errorf("writing markdown: %w", err)
+	}
+
+	archiveDir := filepath.Join(tinkitDir, "runs")
+	runNumber, err := output.NextRunNumber(tinkitDir)
+	if err != nil {
+		return nil, fmt.Errorf("getting run number: %w", err)
+	}
+
+	timestamp := time.Now().UTC().Format("2006-01-02T15-04-05Z")
+	sha := check.Repo.CommitSHA
+	if len(sha) > 7 {
+		sha = sha[:7]
+	}
+
+	if err := output.ArchiveRun(archiveDir, timestamp, runNumber, sha, latestDir); err != nil {
+		return nil, fmt.Errorf("archiving run: %w", err)
+	}
+
+	return &ScanResult{
+		Manifest:  manifest,
+		LatestDir: latestDir,
+	}, nil
+}
+
+type ScanStageError struct {
+	Category string
+	Reason   string
+}
+
+func (e *ScanStageError) Error() string {
+	return fmt.Sprintf("stage %s failed: %s", e.Category, e.Reason)
+}
+
+func buildManifest(check *schema.TinkitCheck, cfg *config.TinkitConfig, results map[string]*adapters.CategoryResult, lock *config.TinkitLock) (*schema.TinkitManifest, error) {
+	tinkitDir := filepath.Join(check.Repo.Path, ".tinkit")
+	state, err := output.LoadRunState(tinkitDir)
+	if err != nil {
+		return nil, err
+	}
+
+	categories := make(map[string]schema.CategoryInfo)
+
+	for cat, result := range results {
+		info := schema.CategoryInfo{
+			Status: result.Status,
+			Path:   fmt.Sprintf(".tinkit/latest/%s.json", cat),
+			Reason: result.Reason,
+		}
+
+		switch cat {
+		case "security", "secrets", "platforms":
+			info.TotalFindings = len(result.Findings) + len(result.IaCFindings)
+		case "dependencies":
+			info.TotalFindings = len(result.Packages)
+		case "database":
+			info.TotalTables = countTables(result.Schemas)
+		case "api":
+			info.TotalEndpoints = len(result.Endpoints)
+		case "call_graph":
+			info.TotalEdges = len(result.Edges)
+		case "git_history":
+			info.TotalCommits = len(result.Commits)
+		}
+
+		categories[cat] = info
+	}
+
+	toolVersions := make(map[string]schema.ToolVersion)
+	if lock != nil {
+		for name, entry := range lock.Tools {
+			toolVersions[name] = schema.ToolVersion{
+				BinaryVersion:  entry.BinaryVersion,
+				DatasetVersion: entry.DatasetVersion,
+				Enabled:        entry.Enabled,
+			}
+		}
+	}
+
+	manifest := &schema.TinkitManifest{
+		TinkitSchemaVersion: schema.TinkitSchemaVersion,
+		Run: schema.RunInfo{
+			RunNumber:    state.RunNumber,
+			Timestamp:    time.Now().UTC().Format(time.RFC3339),
+			DurationSecs: 0,
+			CommitSHA:    check.Repo.CommitSHA,
+			Branch:       check.Repo.Branch,
+			Mode:         cfg.Mode,
+		},
+		ToolVersions: toolVersions,
+		Categories:   categories,
+	}
+
+	return manifest, nil
+}
+
+func countTables(schemas []schema.TableSchema) int {
+	count := 0
+	for _, s := range schemas {
+		count += len(s.Tables)
+	}
+	return count
+}
+
+func writeCategoryShards(latestDir string, results map[string]*adapters.CategoryResult, check *schema.TinkitCheck) error {
+	for cat, result := range results {
+		switch cat {
+		case "security", "secrets":
+			shard := &schema.CategoryShard{
+				TinkitSchemaVersion: schema.TinkitSchemaVersion,
+				Category:            cat,
+				Status:              result.Status,
+				Reason:              result.Reason,
+				Findings:            result.Findings,
+			}
+			if err := output.WriteCategoryShard(latestDir, cat, shard); err != nil {
+				return err
+			}
+
+		case "dependencies":
+			shard := &schema.DependenciesShard{
+				TinkitSchemaVersion: schema.TinkitSchemaVersion,
+				Category:            cat,
+				Status:              result.Status,
+				Reason:              result.Reason,
+				Packages:            result.Packages,
+			}
+			if err := output.WriteDependenciesShard(latestDir, shard); err != nil {
+				return err
+			}
+
+		case "platforms":
+			shard := &schema.PlatformsShard{
+				TinkitSchemaVersion: schema.TinkitSchemaVersion,
+				Category:            cat,
+				Status:              result.Status,
+				Reason:              result.Reason,
+				DetectedPlatforms:   result.Platforms,
+				IaCFindings:         result.IaCFindings,
+			}
+			if err := output.WritePlatformsShard(latestDir, shard); err != nil {
+				return err
+			}
+
+		case "database":
+			shard := &schema.DatabaseShard{
+				TinkitSchemaVersion: schema.TinkitSchemaVersion,
+				Category:            cat,
+				Status:              result.Status,
+				Reason:              result.Reason,
+				Schemas:             result.Schemas,
+			}
+			if err := output.WriteDatabaseShard(latestDir, shard); err != nil {
+				return err
+			}
+
+		case "call_graph":
+			shard := &schema.CallGraphShard{
+				TinkitSchemaVersion: schema.TinkitSchemaVersion,
+				Category:            cat,
+				Status:              result.Status,
+				Reason:              result.Reason,
+				EntryPoints:         result.EntryPoints,
+				Edges:               result.Edges,
+			}
+			if err := output.WriteCallGraphShard(latestDir, shard); err != nil {
+				return err
+			}
+
+		case "git_history":
+			shard := &schema.GitHistoryShard{
+				TinkitSchemaVersion: schema.TinkitSchemaVersion,
+				Category:            cat,
+				Status:              result.Status,
+				Reason:              result.Reason,
+				RecentCommits:       result.Commits,
+			}
+			if err := output.WriteGitHistoryShard(latestDir, shard); err != nil {
+				return err
+			}
+
+		case "api":
+			grouped := GroupEndpoints(result.Endpoints, schema.GroupByRoutePrefix)
+			if err := output.WriteAPIShards(latestDir, grouped.Index, grouped.Shards); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+func writeMarkdownProjections(repoPath, latestDir string, results map[string]*adapters.CategoryResult, manifest *schema.TinkitManifest) error {
+	manifestMd := output.RenderManifestMarkdown(manifest)
+	if err := os.WriteFile(filepath.Join(repoPath, "tinkit.md"), []byte(manifestMd), 0644); err != nil {
+		return err
+	}
+
+	for cat, result := range results {
+		switch cat {
+		case "security", "secrets":
+			shard := &schema.CategoryShard{
+				Category: cat,
+				Status:   result.Status,
+				Findings: result.Findings,
+			}
+			md := output.RenderCategoryMarkdown(shard)
+			if err := os.WriteFile(filepath.Join(latestDir, cat+".md"), []byte(md), 0644); err != nil {
+				return err
+			}
+
+		case "dependencies":
+			shard := &schema.DependenciesShard{
+				Category: cat,
+				Status:   result.Status,
+				Packages: result.Packages,
+			}
+			md := output.RenderDependenciesMarkdown(shard)
+			if err := os.WriteFile(filepath.Join(latestDir, cat+".md"), []byte(md), 0644); err != nil {
+				return err
+			}
+
+		case "platforms":
+			shard := &schema.PlatformsShard{
+				Category:          cat,
+				Status:            result.Status,
+				DetectedPlatforms: result.Platforms,
+				IaCFindings:       result.IaCFindings,
+			}
+			md := output.RenderPlatformsMarkdown(shard)
+			if err := os.WriteFile(filepath.Join(latestDir, cat+".md"), []byte(md), 0644); err != nil {
+				return err
+			}
+
+		case "database":
+			shard := &schema.DatabaseShard{
+				Category: cat,
+				Status:   result.Status,
+				Schemas:  result.Schemas,
+			}
+			md := output.RenderDatabaseMarkdown(shard)
+			if err := os.WriteFile(filepath.Join(latestDir, cat+".md"), []byte(md), 0644); err != nil {
+				return err
+			}
+
+		case "call_graph":
+			shard := &schema.CallGraphShard{
+				Category:    cat,
+				Status:      result.Status,
+				EntryPoints: result.EntryPoints,
+				Edges:       result.Edges,
+			}
+			md := output.RenderCallGraphMarkdown(shard)
+			if err := os.WriteFile(filepath.Join(latestDir, cat+".md"), []byte(md), 0644); err != nil {
+				return err
+			}
+
+		case "git_history":
+			shard := &schema.GitHistoryShard{
+				Category:      cat,
+				Status:        result.Status,
+				RecentCommits: result.Commits,
+			}
+			md := output.RenderGitHistoryMarkdown(shard)
+			if err := os.WriteFile(filepath.Join(latestDir, cat+".md"), []byte(md), 0644); err != nil {
+				return err
+			}
+
+		case "api":
+			grouped := GroupEndpoints(result.Endpoints, schema.GroupByRoutePrefix)
+			apiDir := filepath.Join(latestDir, "api")
+			os.MkdirAll(filepath.Join(apiDir, "shards"), 0755)
+
+			indexMd := output.RenderAPIIndexMarkdown(grouped.Index)
+			if err := os.WriteFile(filepath.Join(apiDir, "_index.md"), []byte(indexMd), 0644); err != nil {
+				return err
+			}
+
+			for name, shard := range grouped.Shards {
+				md := output.RenderAPIShardMarkdown(shard)
+				if err := os.WriteFile(filepath.Join(apiDir, "shards", name+".md"), []byte(md), 0644); err != nil {
+					return err
+				}
+			}
+		}
+	}
+
+	return nil
+}
