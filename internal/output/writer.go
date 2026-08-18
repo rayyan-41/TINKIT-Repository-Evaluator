@@ -13,6 +13,10 @@ func WriteCheckOutput(path string, check *schema.TinkitCheck) error {
 	return writeJSON(path, check)
 }
 
+func WriteDiffOutput(path string, diff *schema.TinkitDiff) error {
+	return writeJSON(path, diff)
+}
+
 func WriteManifest(repoPath string, manifest *schema.TinkitManifest) error {
 	path := filepath.Join(repoPath, "tinkit.json")
 	return writeJSON(path, manifest)
