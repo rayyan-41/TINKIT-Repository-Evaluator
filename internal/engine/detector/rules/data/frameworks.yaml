@@ -1,0 +1,99 @@
+- name: FastAPI
+  category: api
+  signals:
+    - type: file_content_pattern
+      pattern: "from fastapi import"
+      weight: 0.8
+    - type: file_exists
+      pattern: "main.py"
+      weight: 0.1
+  confidence_threshold:
+    high: 0.7
+    medium: 0.4
+
+- name: Django
+  category: api
+  signals:
+    - type: file_content_pattern
+      pattern: "from django"
+      weight: 0.7
+    - type: file_exists
+      pattern: "manage.py"
+      weight: 0.3
+    - type: file_exists
+      pattern: "settings.py"
+      weight: 0.2
+  confidence_threshold:
+    high: 0.7
+    medium: 0.4
+
+- name: Flask
+  category: api
+  signals:
+    - type: file_content_pattern
+      pattern: "from flask import"
+      weight: 0.8
+    - type: file_content_pattern
+      pattern: "Flask(__name__)"
+      weight: 0.5
+  confidence_threshold:
+    high: 0.7
+    medium: 0.4
+
+- name: Express
+  category: api
+  signals:
+    - type: file_content_pattern
+      pattern: "require('express')"
+      weight: 0.8
+    - type: file_content_pattern
+      pattern: "from 'express'"
+      weight: 0.8
+    - type: file_content_pattern
+      pattern: "require(\"express\")"
+      weight: 0.8
+  confidence_threshold:
+    high: 0.7
+    medium: 0.4
+
+- name: NestJS
+  category: api
+  signals:
+    - type: file_content_pattern
+      pattern: "@nestjs/core"
+      weight: 0.8
+    - type: file_content_pattern
+      pattern: "@nestjs/common"
+      weight: 0.7
+  confidence_threshold:
+    high: 0.7
+    medium: 0.4
+
+- name: Spring Boot
+  category: api
+  signals:
+    - type: file_content_pattern
+      pattern: "org.springframework.boot"
+      weight: 0.8
+    - type: file_content_pattern
+      pattern: "@SpringBootApplication"
+      weight: 0.9
+  confidence_threshold:
+    high: 0.7
+    medium: 0.4
+
+- name: Ruby on Rails
+  category: api
+  signals:
+    - type: file_content_pattern
+      pattern: "Rails.application"
+      weight: 0.8
+    - type: file_exists
+      pattern: "config/routes.rb"
+      weight: 0.5
+    - type: file_content_pattern
+      pattern: "class.*Controller"
+      weight: 0.3
+  confidence_threshold:
+    high: 0.7
+    medium: 0.4

@@ -1,0 +1,63 @@
+- name: Terraform
+  category: platforms
+  signals:
+    - type: file_extension
+      pattern: ".tf"
+      weight: 0.9
+    - type: file_extension
+      pattern: ".tfvars"
+      weight: 0.7
+    - type: file_content_pattern
+      pattern: "resource \""
+      weight: 0.5
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+- name: Dockerfile
+  category: platforms
+  signals:
+    - type: file_exists
+      pattern: "Dockerfile"
+      weight: 0.9
+    - type: file_exists
+      pattern: "docker-compose.yml"
+      weight: 0.7
+    - type: file_exists
+      pattern: "docker-compose.yaml"
+      weight: 0.7
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+- name: Kubernetes
+  category: platforms
+  signals:
+    - type: file_content_pattern
+      pattern: "apiVersion:"
+      weight: 0.4
+    - type: file_content_pattern
+      pattern: "kind: Deployment"
+      weight: 0.6
+    - type: file_content_pattern
+      pattern: "kind: Service"
+      weight: 0.5
+    - type: file_extension
+      pattern: ".yaml"
+      weight: 0.1
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+- name: CloudFormation
+  category: platforms
+  signals:
+    - type: file_content_pattern
+      pattern: "AWSTemplateFormatVersion"
+      weight: 0.9
+    - type: file_content_pattern
+      pattern: "AWS::"
+      weight: 0.5
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3

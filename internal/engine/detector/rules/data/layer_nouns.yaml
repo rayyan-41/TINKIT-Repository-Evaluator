@@ -1,0 +1,109 @@
+- name: controllers
+  category: layer_noun
+  signals:
+    - type: directory_name
+      pattern: "controllers"
+      weight: 1.0
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+- name: services
+  category: layer_noun
+  signals:
+    - type: directory_name
+      pattern: "services"
+      weight: 1.0
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+- name: models
+  category: layer_noun
+  signals:
+    - type: directory_name
+      pattern: "models"
+      weight: 1.0
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+- name: views
+  category: layer_noun
+  signals:
+    - type: directory_name
+      pattern: "views"
+      weight: 1.0
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+- name: repositories
+  category: layer_noun
+  signals:
+    - type: directory_name
+      pattern: "repositories"
+      weight: 1.0
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+- name: handlers
+  category: layer_noun
+  signals:
+    - type: directory_name
+      pattern: "handlers"
+      weight: 1.0
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+- name: middleware
+  category: layer_noun
+  signals:
+    - type: directory_name
+      pattern: "middleware"
+      weight: 1.0
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+- name: dto
+  category: layer_noun
+  signals:
+    - type: directory_name
+      pattern: "dto"
+      weight: 1.0
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+- name: utils
+  category: layer_noun
+  signals:
+    - type: directory_name
+      pattern: "utils"
+      weight: 1.0
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+- name: helpers
+  category: layer_noun
+  signals:
+    - type: directory_name
+      pattern: "helpers"
+      weight: 1.0
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+- name: validators
+  category: layer_noun
+  signals:
+    - type: directory_name
+      pattern: "validators"
+      weight: 1.0
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3

@@ -1,0 +1,65 @@
+package detector
+
+import (
+	"github.com/rayyan-41/Tinkit/internal/schema"
+)
+
+type Registry struct {
+	detectors []Detector
+}
+
+func NewRegistry(detectors []Detector) *Registry {
+	return &Registry{detectors: detectors}
+}
+
+func (r *Registry) RunAll(repoPath string) (map[string]DetectionResult, error) {
+	results := make(map[string]DetectionResult)
+	for _, d := range r.detectors {
+		result, err := d.Detect(repoPath)
+		if err != nil {
+			return nil, err
+		}
+		results[d.Name()] = result
+	}
+	return results, nil
+}
+
+func (r *Registry) GetDetectors() []Detector {
+	return r.detectors
+}
+
+func BuildApplicability(results map[string]DetectionResult) map[string]schema.ApplicabilityEntry {
+	applicability := make(map[string]schema.ApplicabilityEntry)
+
+	categories := []string{"security", "secrets", "sca", "platforms", "db", "api", "call_graph"}
+
+	for _, cat := range categories {
+		best := findBestDetector(results, cat)
+		if best != nil {
+			applicability[cat] = schema.ApplicabilityEntry{
+				Status: best.Status,
+				Tools:  best.Tools,
+				Reason: best.Signals[0],
+			}
+		} else {
+			applicability[cat] = schema.ApplicabilityEntry{
+				Status: schema.StatusNotApplicable,
+				Reason: "no applicable detector found",
+			}
+		}
+	}
+
+	return applicability
+}
+
+func findBestDetector(results map[string]DetectionResult, category string) *DetectionResult {
+	var best *DetectionResult
+	for _, r := range results {
+		if r.Status == schema.StatusNotApplicable {
+			continue
+		}
+		best = &r
+		break
+	}
+	return best
+}

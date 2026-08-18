@@ -1,0 +1,108 @@
+- name: Python
+  category: language
+  signals:
+    - type: file_extension
+      pattern: ".py"
+      weight: 1.0
+    - type: manifest_exists
+      pattern: "requirements.txt"
+      weight: 0.5
+    - type: manifest_exists
+      pattern: "pyproject.toml"
+      weight: 0.5
+    - type: manifest_exists
+      pattern: "setup.py"
+      weight: 0.5
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+- name: JavaScript
+  category: language
+  signals:
+    - type: file_extension
+      pattern: ".js"
+      weight: 0.8
+    - type: file_extension
+      pattern: ".jsx"
+      weight: 0.9
+    - type: file_extension
+      pattern: ".mjs"
+      weight: 0.8
+    - type: manifest_exists
+      pattern: "package.json"
+      weight: 0.5
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+- name: TypeScript
+  category: language
+  signals:
+    - type: file_extension
+      pattern: ".ts"
+      weight: 0.8
+    - type: file_extension
+      pattern: ".tsx"
+      weight: 0.9
+    - type: file_exists
+      pattern: "tsconfig.json"
+      weight: 0.6
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+- name: Go
+  category: language
+  signals:
+    - type: file_extension
+      pattern: ".go"
+      weight: 1.0
+    - type: manifest_exists
+      pattern: "go.mod"
+      weight: 0.7
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+- name: Java
+  category: language
+  signals:
+    - type: file_extension
+      pattern: ".java"
+      weight: 1.0
+    - type: manifest_exists
+      pattern: "pom.xml"
+      weight: 0.6
+    - type: manifest_exists
+      pattern: "build.gradle"
+      weight: 0.6
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+- name: Ruby
+  category: language
+  signals:
+    - type: file_extension
+      pattern: ".rb"
+      weight: 1.0
+    - type: manifest_exists
+      pattern: "Gemfile"
+      weight: 0.6
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+- name: Rust
+  category: language
+  signals:
+    - type: file_extension
+      pattern: ".rs"
+      weight: 1.0
+    - type: manifest_exists
+      pattern: "Cargo.toml"
+      weight: 0.7
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3

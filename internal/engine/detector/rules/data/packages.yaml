@@ -1,0 +1,129 @@
+- name: npm
+  category: sca
+  signals:
+    - type: manifest_exists
+      pattern: "package-lock.json"
+      weight: 0.9
+    - type: manifest_exists
+      pattern: "package.json"
+      weight: 0.7
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+- name: yarn
+  category: sca
+  signals:
+    - type: manifest_exists
+      pattern: "yarn.lock"
+      weight: 0.9
+    - type: manifest_exists
+      pattern: "package.json"
+      weight: 0.5
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+- name: pnpm
+  category: sca
+  signals:
+    - type: manifest_exists
+      pattern: "pnpm-lock.yaml"
+      weight: 0.9
+    - type: manifest_exists
+      pattern: "package.json"
+      weight: 0.5
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+- name: pip
+  category: sca
+  signals:
+    - type: manifest_exists
+      pattern: "requirements.txt"
+      weight: 0.8
+    - type: manifest_exists
+      pattern: "setup.py"
+      weight: 0.5
+    - type: manifest_exists
+      pattern: "pyproject.toml"
+      weight: 0.6
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+- name: poetry
+  category: sca
+  signals:
+    - type: manifest_exists
+      pattern: "poetry.lock"
+      weight: 0.9
+    - type: manifest_exists
+      pattern: "pyproject.toml"
+      weight: 0.5
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+- name: Go modules
+  category: sca
+  signals:
+    - type: manifest_exists
+      pattern: "go.sum"
+      weight: 0.9
+    - type: manifest_exists
+      pattern: "go.mod"
+      weight: 0.7
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+- name: Maven
+  category: sca
+  signals:
+    - type: manifest_exists
+      pattern: "pom.xml"
+      weight: 0.9
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+- name: Gradle
+  category: sca
+  signals:
+    - type: manifest_exists
+      pattern: "build.gradle"
+      weight: 0.8
+    - type: manifest_exists
+      pattern: "build.gradle.kts"
+      weight: 0.8
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+- name: Cargo
+  category: sca
+  signals:
+    - type: manifest_exists
+      pattern: "Cargo.lock"
+      weight: 0.9
+    - type: manifest_exists
+      pattern: "Cargo.toml"
+      weight: 0.7
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+- name: Bundler
+  category: sca
+  signals:
+    - type: manifest_exists
+      pattern: "Gemfile.lock"
+      weight: 0.9
+    - type: manifest_exists
+      pattern: "Gemfile"
+      weight: 0.7
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3

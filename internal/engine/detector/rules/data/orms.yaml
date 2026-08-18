@@ -1,0 +1,83 @@
+- name: SQLAlchemy
+  category: db
+  signals:
+    - type: file_content_pattern
+      pattern: "from sqlalchemy import"
+      weight: 0.8
+    - type: file_content_pattern
+      pattern: "from sqlalchemy.orm"
+      weight: 0.7
+  confidence_threshold:
+    high: 0.7
+    medium: 0.4
+
+- name: Prisma
+  category: db
+  signals:
+    - type: file_exists
+      pattern: "prisma/schema.prisma"
+      weight: 0.9
+    - type: file_content_pattern
+      pattern: "@prisma/client"
+      weight: 0.7
+  confidence_threshold:
+    high: 0.7
+    medium: 0.4
+
+- name: Django ORM
+  category: db
+  signals:
+    - type: file_content_pattern
+      pattern: "from django.db import models"
+      weight: 0.8
+    - type: file_content_pattern
+      pattern: "models.Model"
+      weight: 0.6
+  confidence_threshold:
+    high: 0.7
+    medium: 0.4
+
+- name: TypeORM
+  category: db
+  signals:
+    - type: file_content_pattern
+      pattern: "typeorm"
+      weight: 0.7
+    - type: file_content_pattern
+      pattern: "@Entity"
+      weight: 0.6
+  confidence_threshold:
+    high: 0.7
+    medium: 0.4
+
+- name: Hibernate
+  category: db
+  signals:
+    - type: file_content_pattern
+      pattern: "org.hibernate"
+      weight: 0.8
+    - type: file_content_pattern
+      pattern: "@Entity"
+      weight: 0.4
+    - type: file_content_pattern
+      pattern: "@Table"
+      weight: 0.4
+  confidence_threshold:
+    high: 0.7
+    medium: 0.4
+
+- name: ActiveRecord
+  category: db
+  signals:
+    - type: file_content_pattern
+      pattern: "ActiveRecord::Base"
+      weight: 0.8
+    - type: file_content_pattern
+      pattern: "has_many"
+      weight: 0.4
+    - type: file_content_pattern
+      pattern: "belongs_to"
+      weight: 0.4
+  confidence_threshold:
+    high: 0.7
+    medium: 0.4
