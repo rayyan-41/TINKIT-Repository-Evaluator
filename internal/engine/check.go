@@ -282,11 +282,13 @@ func buildApplicability(detResults map[string]detector.DetectionResult, stats sc
 		}
 	}
 
+	manifestDetectors := map[string]bool{
+		"pip": true, "poetry": true, "npm": true, "yarn": true, "pnpm": true,
+		"Go modules": true, "Maven": true, "Gradle": true, "Cargo": true, "Bundler": true,
+	}
 	for name, result := range detResults {
-		if result.Status == schema.StatusSucceeded {
-			if name == "requirements.txt" || name == "package.json" || name == "go.mod" {
-				hasManifests = true
-			}
+		if result.Status == schema.StatusSucceeded && manifestDetectors[name] {
+			hasManifests = true
 		}
 	}
 
