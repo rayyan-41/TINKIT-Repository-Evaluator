@@ -26,6 +26,13 @@ func RunScan(repoPath string, check *schema.TinkitCheck, lock *config.TinkitLock
 
 	registry := adapters.NewRegistry([]adapters.Adapter{
 		adapters.NewGitAdapter(),
+		adapters.NewTruffleHogAdapter(),
+		adapters.NewOSVScannerAdapter(),
+		adapters.NewSemgrepAdapter(),
+		adapters.NewCheckovAdapter(),
+		adapters.NewORMIntrospectAdapter(),
+		adapters.NewAPIExtractAdapter(),
+		adapters.NewCallGraphAdapter(),
 	})
 
 	ctx := context.Background()
