@@ -106,11 +106,14 @@ func TestBuildManifest(t *testing.T) {
 		},
 	}
 
-	manifest, err := buildManifest(check, cfg, results, nil)
+	manifest, err := buildManifest(check, cfg, results, nil, 7)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if manifest.Categories["git_history"].TotalCommits != 1 {
 		t.Errorf("expected 1 commit, got %d", manifest.Categories["git_history"].TotalCommits)
+	}
+	if manifest.Run.RunNumber != 7 {
+		t.Errorf("expected run number 7, got %d", manifest.Run.RunNumber)
 	}
 }

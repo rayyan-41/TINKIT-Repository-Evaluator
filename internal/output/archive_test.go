@@ -1,9 +1,13 @@
 package output
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/rayyan-41/Tinkit/internal/schema"
 )
 
 func TestArchiveRun(t *testing.T) {
@@ -13,13 +17,25 @@ func TestArchiveRun(t *testing.T) {
 
 	os.MkdirAll(latestDir, 0755)
 	os.WriteFile(filepath.Join(latestDir, "security.json"), []byte(`{"category":"security"}`), 0644)
-	os.WriteFile(filepath.Join(latestDir, "manifest.json"), []byte(`{"run_number":1}`), 0644)
 
 	archiveDir := filepath.Join(latestDir, "api")
 	os.MkdirAll(archiveDir, 0755)
 	os.WriteFile(filepath.Join(archiveDir, "_index.json"), []byte(`{}`), 0644)
 
-	if err := ArchiveRun(runsDir, "2026-08-17T14-30-00Z", 1, "a1b2c3d", latestDir); err != nil {
+	manifest := &schema.TinkitManifest{
+		TinkitSchemaVersion: schema.TinkitSchemaVersion,
+		Run: schema.RunInfo{
+			RunNumber: 1,
+			CommitSHA: "a1b2c3d",
+			Branch:    "main",
+			Mode:      "complete",
+		},
+		Categories: map[string]schema.CategoryInfo{
+			"security": {Status: schema.StatusSucceeded, TotalFindings: 3, Path: ".tinkit/latest/security.json"},
+		},
+	}
+
+	if err := ArchiveRun(runsDir, "2026-08-17T14-30-00Z", 1, "a1b2c3d", manifest, latestDir); err != nil {
 		t.Fatalf("archive: %v", err)
 	}
 
@@ -38,6 +54,42 @@ func TestArchiveRun(t *testing.T) {
 	}
 	if string(apiData) != `{}` {
 		t.Errorf("archived api index mismatch: %s", apiData)
+	}
+
+	// §11: the run directory mirrors the manifest as well as the shards. This is
+	// the file `tinkit diff` reads to resolve any ref.
+	manifestData, err := os.ReadFile(filepath.Join(destDir, "tinkit.json"))
+	if err != nil {
+		t.Fatalf("read archived manifest: %v", err)
+	}
+	var archived schema.TinkitManifest
+	if err := json.Unmarshal(manifestData, &archived); err != nil {
+		t.Fatalf("parse archived manifest: %v", err)
+	}
+	if archived.Run.RunNumber != 1 {
+		t.Errorf("archived manifest run number mismatch: %d", archived.Run.RunNumber)
+	}
+	if archived.Categories["security"].TotalFindings != 3 {
+		t.Errorf("archived manifest categories not preserved: %+v", archived.Categories)
+	}
+
+	mdData, err := os.ReadFile(filepath.Join(destDir, "tinkit.md"))
+	if err != nil {
+		t.Fatalf("read archived manifest markdown: %v", err)
+	}
+	if !strings.Contains(string(mdData), "security") {
+		t.Errorf("archived manifest markdown missing category: %s", mdData)
+	}
+}
+
+func TestArchiveRun_NilManifest(t *testing.T) {
+	dir := t.TempDir()
+	latestDir := filepath.Join(dir, ".tinkit", "latest")
+	runsDir := filepath.Join(dir, ".tinkit", "runs")
+	os.MkdirAll(latestDir, 0755)
+
+	if err := ArchiveRun(runsDir, "2026-08-17T14-30-00Z", 1, "a1b2c3d", nil, latestDir); err == nil {
+		t.Error("expected error archiving a run with no manifest")
 	}
 }
 

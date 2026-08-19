@@ -68,6 +68,15 @@ func RunScan(repoPath string, check *schema.TinkitCheck, lock *config.TinkitLock
 	tinkitDir := filepath.Join(absPath, ".tinkit")
 	latestDir := filepath.Join(tinkitDir, "latest")
 
+	// Allocate the run number once and thread it through both the manifest and
+	// the archive directory name. These must agree: `tinkit diff T4` matches the
+	// run number parsed from the directory name but reports it from the manifest,
+	// so two independent reads of the counter put every archived run off by one.
+	runNumber, err := output.NextRunNumber(tinkitDir)
+	if err != nil {
+		return nil, fmt.Errorf("allocating run number: %w", err)
+	}
+
 	if err := os.RemoveAll(latestDir); err != nil {
 		return nil, fmt.Errorf("cleaning latest dir: %w", err)
 	}
@@ -75,7 +84,7 @@ func RunScan(repoPath string, check *schema.TinkitCheck, lock *config.TinkitLock
 		return nil, fmt.Errorf("creating latest dir: %w", err)
 	}
 
-	manifest, err := buildManifest(check, cfg, results, lock)
+	manifest, err := buildManifest(check, cfg, results, lock, runNumber)
 	if err != nil {
 		return nil, fmt.Errorf("building manifest: %w", err)
 	}
@@ -93,18 +102,13 @@ func RunScan(repoPath string, check *schema.TinkitCheck, lock *config.TinkitLock
 	}
 
 	archiveDir := filepath.Join(tinkitDir, "runs")
-	runNumber, err := output.NextRunNumber(tinkitDir)
-	if err != nil {
-		return nil, fmt.Errorf("getting run number: %w", err)
-	}
-
 	timestamp := time.Now().UTC().Format("2006-01-02T15-04-05Z")
 	sha := check.Repo.CommitSHA
 	if len(sha) > 7 {
 		sha = sha[:7]
 	}
 
-	if err := output.ArchiveRun(archiveDir, timestamp, runNumber, sha, latestDir); err != nil {
+	if err := output.ArchiveRun(archiveDir, timestamp, runNumber, sha, manifest, latestDir); err != nil {
 		return nil, fmt.Errorf("archiving run: %w", err)
 	}
 
@@ -123,13 +127,7 @@ func (e *ScanStageError) Error() string {
 	return fmt.Sprintf("stage %s failed: %s", e.Category, e.Reason)
 }
 
-func buildManifest(check *schema.TinkitCheck, cfg *config.TinkitConfig, results map[string]*adapters.CategoryResult, lock *config.TinkitLock) (*schema.TinkitManifest, error) {
-	tinkitDir := filepath.Join(check.Repo.Path, ".tinkit")
-	state, err := output.LoadRunState(tinkitDir)
-	if err != nil {
-		return nil, err
-	}
-
+func buildManifest(check *schema.TinkitCheck, cfg *config.TinkitConfig, results map[string]*adapters.CategoryResult, lock *config.TinkitLock, runNumber int) (*schema.TinkitManifest, error) {
 	categories := make(map[string]schema.CategoryInfo)
 
 	for cat, result := range results {
@@ -171,7 +169,7 @@ func buildManifest(check *schema.TinkitCheck, cfg *config.TinkitConfig, results 
 	manifest := &schema.TinkitManifest{
 		TinkitSchemaVersion: schema.TinkitSchemaVersion,
 		Run: schema.RunInfo{
-			RunNumber:    state.RunNumber,
+			RunNumber:    runNumber,
 			Timestamp:    time.Now().UTC().Format(time.RFC3339),
 			DurationSecs: 0,
 			CommitSHA:    check.Repo.CommitSHA,

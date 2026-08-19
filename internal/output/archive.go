@@ -6,9 +6,17 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/rayyan-41/Tinkit/internal/schema"
 )
 
-func ArchiveRun(runsDir, timestamp string, runNumber int, sha string, latestDir string) error {
+// ArchiveRun snapshots a completed run into .tinkit/runs/{ts}_T{n}_{sha}/.
+//
+// Per design doc §11 the run directory mirrors the manifest *and* the shard
+// structure, not the shards alone: `tinkit diff` resolves every ref form (run
+// number, git ref, run directory name) by reading <runDir>/tinkit.json, so a
+// run archived without its manifest is unreadable to the diff engine.
+func ArchiveRun(runsDir, timestamp string, runNumber int, sha string, manifest *schema.TinkitManifest, latestDir string) error {
 	dirName := fmt.Sprintf("%s_T%d_%s", timestamp, runNumber, sha)
 	destDir := filepath.Join(runsDir, dirName)
 
@@ -16,7 +24,24 @@ func ArchiveRun(runsDir, timestamp string, runNumber int, sha string, latestDir 
 		return fmt.Errorf("creating run archive dir: %w", err)
 	}
 
-	return copyDir(latestDir, destDir)
+	if err := copyDir(latestDir, destDir); err != nil {
+		return fmt.Errorf("copying shard tree: %w", err)
+	}
+
+	if manifest == nil {
+		return fmt.Errorf("archiving run %s: manifest is nil", dirName)
+	}
+
+	if err := writeJSON(filepath.Join(destDir, "tinkit.json"), manifest); err != nil {
+		return fmt.Errorf("archiving manifest: %w", err)
+	}
+
+	md := RenderManifestMarkdown(manifest)
+	if err := os.WriteFile(filepath.Join(destDir, "tinkit.md"), []byte(md), 0644); err != nil {
+		return fmt.Errorf("archiving manifest markdown: %w", err)
+	}
+
+	return nil
 }
 
 func copyDir(src, dst string) error {
