@@ -15,11 +15,13 @@ import (
 )
 
 type ScanResult struct {
-	Manifest *schema.TinkitManifest
+	Manifest  *schema.TinkitManifest
 	LatestDir string
 }
 
 func RunScan(repoPath string, check *schema.TinkitCheck, lock *config.TinkitLock, cfg *config.TinkitConfig) (*ScanResult, error) {
+	started := time.Now()
+
 	absPath, err := filepath.Abs(repoPath)
 	if err != nil {
 		return nil, fmt.Errorf("resolving path: %w", err)
@@ -92,7 +94,7 @@ func RunScan(repoPath string, check *schema.TinkitCheck, lock *config.TinkitLock
 	// writer risks the three disagreeing.
 	grouped := groupAPIResults(results, check)
 
-	manifest, err := buildManifest(check, cfg, results, lock, runNumber, grouped)
+	manifest, err := buildManifest(check, cfg, results, lock, runNumber, grouped, time.Since(started))
 	if err != nil {
 		return nil, fmt.Errorf("building manifest: %w", err)
 	}
@@ -145,7 +147,7 @@ func (e *ScanStageError) Error() string {
 	return fmt.Sprintf("stage %s failed: %s", e.Category, e.Reason)
 }
 
-func buildManifest(check *schema.TinkitCheck, cfg *config.TinkitConfig, results map[string]*adapters.CategoryResult, lock *config.TinkitLock, runNumber int, grouped *GroupedResult) (*schema.TinkitManifest, error) {
+func buildManifest(check *schema.TinkitCheck, cfg *config.TinkitConfig, results map[string]*adapters.CategoryResult, lock *config.TinkitLock, runNumber int, grouped *GroupedResult, elapsed time.Duration) (*schema.TinkitManifest, error) {
 	categories := make(map[string]schema.CategoryInfo)
 
 	for cat, result := range results {
@@ -159,7 +161,12 @@ func buildManifest(check *schema.TinkitCheck, cfg *config.TinkitConfig, results 
 		case "security", "secrets", "platforms":
 			info.TotalFindings = len(result.Findings) + len(result.IaCFindings)
 		case "dependencies":
-			info.TotalFindings = len(result.Packages)
+			// total_findings counted packages, so a scan surfacing 43
+			// vulnerabilities across 6 packages reported "6 findings".
+			for _, pkg := range result.Packages {
+				info.TotalFindings += len(pkg.Vulnerabilities)
+			}
+			info.TotalPackages = len(result.Packages)
 		case "database":
 			info.TotalTables = countTables(result.Schemas)
 		case "api":
@@ -203,7 +210,7 @@ func buildManifest(check *schema.TinkitCheck, cfg *config.TinkitConfig, results 
 		Run: schema.RunInfo{
 			RunNumber:    runNumber,
 			Timestamp:    time.Now().UTC().Format(time.RFC3339),
-			DurationSecs: 0,
+			DurationSecs: int(elapsed.Round(time.Second).Seconds()),
 			CommitSHA:    check.Repo.CommitSHA,
 			Branch:       check.Repo.Branch,
 			Mode:         cfg.Mode,

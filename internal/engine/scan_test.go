@@ -106,7 +106,7 @@ func TestBuildManifest(t *testing.T) {
 		},
 	}
 
-	manifest, err := buildManifest(check, cfg, results, nil, 7, nil)
+	manifest, err := buildManifest(check, cfg, results, nil, 7, nil, 0)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestBuildManifest_APIEntryPointsAtIndexNotMissingFile(t *testing.T) {
 	}
 
 	grouped := SelectAPIGrouping(endpoints, check.CodeOrganization)
-	manifest, err := buildManifest(check, cfg, results, nil, 1, grouped)
+	manifest, err := buildManifest(check, cfg, results, nil, 1, grouped, 0)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

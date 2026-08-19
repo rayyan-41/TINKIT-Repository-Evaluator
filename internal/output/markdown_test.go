@@ -107,3 +107,29 @@ func TestRenderDiffMarkdown(t *testing.T) {
 		t.Error("missing rule ID")
 	}
 }
+
+// The manifest link used to be labelled "<name>.md" while pointing at the
+// JSON path, and api -- which carries an index rather than a single path --
+// rendered an empty href.
+func TestCategoryLink(t *testing.T) {
+	label, href := categoryLink("security", schema.CategoryInfo{Path: ".tinkit/latest/security.json"})
+	if href != ".tinkit/latest/security.md" {
+		t.Errorf("security href: %q", href)
+	}
+	if label != "security.md" {
+		t.Errorf("security label: %q", label)
+	}
+
+	label, href = categoryLink("api", schema.CategoryInfo{Index: ".tinkit/latest/api/_index.json"})
+	if href != ".tinkit/latest/api/_index.md" {
+		t.Errorf("api href: %q", href)
+	}
+	if label != "_index.md" {
+		t.Errorf("api label: %q", label)
+	}
+
+	label, href = categoryLink("call_graph", schema.CategoryInfo{})
+	if href != "" || label != "call_graph" {
+		t.Errorf("empty category: label=%q href=%q", label, href)
+	}
+}

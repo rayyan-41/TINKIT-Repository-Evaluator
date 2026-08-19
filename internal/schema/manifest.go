@@ -18,16 +18,17 @@ type RunInfo struct {
 }
 
 type CategoryInfo struct {
-	Status       Status   `json:"status"`
-	TotalFindings int     `json:"total_findings,omitempty"`
-	TotalEdges    int     `json:"total_edges,omitempty"`
-	TotalTables   int     `json:"total_tables,omitempty"`
-	TotalEndpoints int    `json:"total_endpoints,omitempty"`
-	TotalCommits  int     `json:"total_commits_captured,omitempty"`
-	Path         string   `json:"path,omitempty"`
-	Reason       string   `json:"reason,omitempty"`
-	GroupedBy    string   `json:"grouped_by,omitempty"`
-	GroupingConfidence string `json:"grouping_confidence,omitempty"`
-	Shards       []string `json:"shards,omitempty"`
-	Index        string   `json:"index,omitempty"`
+	Status             Status   `json:"status"`
+	TotalFindings      int      `json:"total_findings,omitempty"`
+	TotalPackages      int      `json:"total_packages,omitempty"`
+	TotalEdges         int      `json:"total_edges,omitempty"`
+	TotalTables        int      `json:"total_tables,omitempty"`
+	TotalEndpoints     int      `json:"total_endpoints,omitempty"`
+	TotalCommits       int      `json:"total_commits_captured,omitempty"`
+	Path               string   `json:"path,omitempty"`
+	Reason             string   `json:"reason,omitempty"`
+	GroupedBy          string   `json:"grouped_by,omitempty"`
+	GroupingConfidence string   `json:"grouping_confidence,omitempty"`
+	Shards             []string `json:"shards,omitempty"`
+	Index              string   `json:"index,omitempty"`
 }
