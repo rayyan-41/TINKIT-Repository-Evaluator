@@ -162,6 +162,20 @@ func buildManifest(check *schema.TinkitCheck, cfg *config.TinkitConfig, results 
 			info.TotalTables = countTables(result.Schemas)
 		case "api":
 			info.TotalEndpoints = len(result.Endpoints)
+			// §6.2: the api category is described by an index plus a shard
+			// list, not by a single file. It previously carried
+			// path=".tinkit/latest/api.json", which never exists -- any agent
+			// navigating the manifest was pointed at a missing file.
+			if grouped != nil && grouped.Index != nil {
+				info.Path = ""
+				info.Index = ".tinkit/latest/api/_index.json"
+				info.GroupedBy = grouped.Index.GroupedBy
+				info.GroupingConfidence = grouped.Index.GroupingConfidence
+				info.Shards = make([]string, 0, len(grouped.Index.Shards))
+				for _, s := range grouped.Index.Shards {
+					info.Shards = append(info.Shards, s.Name)
+				}
+			}
 		case "call_graph":
 			info.TotalEdges = len(result.Edges)
 		case "git_history":

@@ -24,7 +24,7 @@ type CategoryInfo struct {
 	TotalTables   int     `json:"total_tables,omitempty"`
 	TotalEndpoints int    `json:"total_endpoints,omitempty"`
 	TotalCommits  int     `json:"total_commits_captured,omitempty"`
-	Path         string   `json:"path"`
+	Path         string   `json:"path,omitempty"`
 	Reason       string   `json:"reason,omitempty"`
 	GroupedBy    string   `json:"grouped_by,omitempty"`
 	GroupingConfidence string `json:"grouping_confidence,omitempty"`

@@ -192,3 +192,50 @@ func TestEndpointsToFindings(t *testing.T) {
 		t.Errorf("expected rule 'GET /users', got %q", findings[0].RuleID)
 	}
 }
+
+// git_history and call_graph shards are not {findings: [...]} documents.
+// Decoding them as one produced an empty list, so a run that added commits
+// diffed as "nothing changed" -- a silent wrong answer rather than an error.
+func TestLoadCategoryFindings_GitHistoryAndCallGraph(t *testing.T) {
+	dir := t.TempDir()
+
+	gh := schema.GitHistoryShard{
+		TinkitSchemaVersion: schema.TinkitSchemaVersion,
+		Category:            "git_history",
+		Status:              schema.StatusSucceeded,
+		RecentCommits: []schema.Commit{
+			{SHA: "aaa111", Message: "first"},
+			{SHA: "bbb222", Message: "second"},
+		},
+	}
+	data, _ := json.Marshal(gh)
+	os.WriteFile(filepath.Join(dir, "git_history.json"), data, 0644)
+
+	got := loadCategoryFindings("git_history", schema.CategoryInfo{Status: schema.StatusSucceeded}, dir)
+	if len(got) != 2 {
+		t.Fatalf("expected 2 commit findings, got %d", len(got))
+	}
+	if got[0].ID == got[1].ID {
+		t.Error("commit findings must have distinct ids")
+	}
+
+	cg := schema.CallGraphShard{
+		TinkitSchemaVersion: schema.TinkitSchemaVersion,
+		Category:            "call_graph",
+		Status:              schema.StatusSucceeded,
+		Edges: []schema.CallEdge{
+			{From: "a", To: "b"},
+			{From: "b", To: "c"},
+		},
+	}
+	data, _ = json.Marshal(cg)
+	os.WriteFile(filepath.Join(dir, "call_graph.json"), data, 0644)
+
+	got = loadCategoryFindings("call_graph", schema.CategoryInfo{Status: schema.StatusSucceeded}, dir)
+	if len(got) != 2 {
+		t.Fatalf("expected 2 edge findings, got %d", len(got))
+	}
+	if got[0].ID == got[1].ID {
+		t.Error("edge findings must have distinct ids")
+	}
+}

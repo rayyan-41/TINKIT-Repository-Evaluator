@@ -117,3 +117,50 @@ func TestBuildManifest(t *testing.T) {
 		t.Errorf("expected run number 7, got %d", manifest.Run.RunNumber)
 	}
 }
+
+// §6.2: the api category is described by an index and a shard list. It used to
+// carry path=".tinkit/latest/api.json", a file the writer never creates.
+func TestBuildManifest_APIEntryPointsAtIndexNotMissingFile(t *testing.T) {
+	dir := t.TempDir()
+	check := &schema.TinkitCheck{
+		Repo: schema.RepoInfo{Path: dir, CommitSHA: "abc123", Branch: "main"},
+		CodeOrganization: schema.CodeOrganization{
+			Style: schema.StyleDomainOrganized,
+			RecommendedGroupingStrategy: map[string]schema.GroupingStrategy{
+				"api": schema.GroupByDirectoryPrefix,
+			},
+		},
+	}
+	cfg := config.DefaultConfig()
+
+	endpoints := []schema.Endpoint{
+		{Method: "POST", Path: "/auth/login", File: "auth/routes.py", Handler: "login"},
+		{Method: "GET", Path: "/payments/list", File: "payments/routes.py", Handler: "list"},
+	}
+	results := map[string]*adapters.CategoryResult{
+		"api": {Category: "api", Status: schema.StatusSucceeded, Endpoints: endpoints},
+	}
+
+	grouped := SelectAPIGrouping(endpoints, check.CodeOrganization)
+	manifest, err := buildManifest(check, cfg, results, nil, 1, grouped)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	api := manifest.Categories["api"]
+	if api.Path != "" {
+		t.Errorf("api should not claim a single shard file, got path %q", api.Path)
+	}
+	if api.Index != ".tinkit/latest/api/_index.json" {
+		t.Errorf("unexpected index pointer: %q", api.Index)
+	}
+	if api.GroupedBy == "" {
+		t.Error("grouped_by not populated")
+	}
+	if api.GroupingConfidence == "" {
+		t.Error("grouping_confidence not populated")
+	}
+	if len(api.Shards) != 2 {
+		t.Errorf("expected 2 shard names, got %v", api.Shards)
+	}
+}

@@ -115,3 +115,55 @@ func TestParseRunDirName_Invalid(t *testing.T) {
 		t.Error("expected error for invalid dir name")
 	}
 }
+
+// An archived manifest must address the snapshot beside it. Copied verbatim it
+// would point every category at .tinkit/latest/, i.e. at whatever the most
+// recent run happens to contain -- describing different content than the
+// archive it lives in.
+func TestArchiveRun_RebasesCategoryPaths(t *testing.T) {
+	dir := t.TempDir()
+	latestDir := filepath.Join(dir, ".tinkit", "latest")
+	runsDir := filepath.Join(dir, ".tinkit", "runs")
+	os.MkdirAll(latestDir, 0755)
+	os.WriteFile(filepath.Join(latestDir, "security.json"), []byte(`{"category":"security"}`), 0644)
+
+	manifest := &schema.TinkitManifest{
+		TinkitSchemaVersion: schema.TinkitSchemaVersion,
+		Run:                 schema.RunInfo{RunNumber: 3, CommitSHA: "a1b2c3d"},
+		Categories: map[string]schema.CategoryInfo{
+			"security": {Status: schema.StatusSucceeded, Path: ".tinkit/latest/security.json"},
+			"api": {
+				Status: schema.StatusSucceeded,
+				Index:  ".tinkit/latest/api/_index.json",
+				Shards: []string{"auth"},
+			},
+		},
+	}
+
+	if err := ArchiveRun(runsDir, "2026-08-17T14-30-00Z", 3, "a1b2c3d", manifest, latestDir); err != nil {
+		t.Fatalf("archive: %v", err)
+	}
+
+	destDir := filepath.Join(runsDir, "2026-08-17T14-30-00Z_T3_a1b2c3d")
+	data, err := os.ReadFile(filepath.Join(destDir, "tinkit.json"))
+	if err != nil {
+		t.Fatalf("read archived manifest: %v", err)
+	}
+	var archived schema.TinkitManifest
+	if err := json.Unmarshal(data, &archived); err != nil {
+		t.Fatalf("parse archived manifest: %v", err)
+	}
+
+	if got := archived.Categories["security"].Path; got != "security.json" {
+		t.Errorf("archived path not rebased: %q", got)
+	}
+	if got := archived.Categories["api"].Index; got != "api/_index.json" {
+		t.Errorf("archived index not rebased: %q", got)
+	}
+
+	// The caller's manifest -- the one written to the repo root -- must be
+	// untouched, since its paths are repo-relative.
+	if got := manifest.Categories["security"].Path; got != ".tinkit/latest/security.json" {
+		t.Errorf("caller manifest was mutated: %q", got)
+	}
+}

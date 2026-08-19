@@ -32,16 +32,44 @@ func ArchiveRun(runsDir, timestamp string, runNumber int, sha string, manifest *
 		return fmt.Errorf("archiving run %s: manifest is nil", dirName)
 	}
 
-	if err := writeJSON(filepath.Join(destDir, "tinkit.json"), manifest); err != nil {
+	archived := rebaseManifestPaths(manifest)
+
+	if err := writeJSON(filepath.Join(destDir, "tinkit.json"), archived); err != nil {
 		return fmt.Errorf("archiving manifest: %w", err)
 	}
 
-	md := RenderManifestMarkdown(manifest)
+	md := RenderManifestMarkdown(archived)
 	if err := os.WriteFile(filepath.Join(destDir, "tinkit.md"), []byte(md), 0644); err != nil {
 		return fmt.Errorf("archiving manifest markdown: %w", err)
 	}
 
 	return nil
+}
+
+// rebaseManifestPaths rewrites category pointers so an archived manifest
+// addresses the snapshot sitting beside it rather than .tinkit/latest/.
+//
+// ArchiveRun flattens .tinkit/latest/* into the run directory, so a manifest
+// copied verbatim would point every category at the *current* latest run --
+// silently describing different content than the archive it lives in. The
+// caller's manifest is left untouched; the root copy keeps its repo-relative
+// paths.
+func rebaseManifestPaths(m *schema.TinkitManifest) *schema.TinkitManifest {
+	const latestPrefix = ".tinkit/latest/"
+
+	clone := *m
+	clone.Categories = make(map[string]schema.CategoryInfo, len(m.Categories))
+	for name, info := range m.Categories {
+		info.Path = strings.TrimPrefix(info.Path, latestPrefix)
+		info.Index = strings.TrimPrefix(info.Index, latestPrefix)
+		if len(info.Shards) > 0 {
+			shards := make([]string, len(info.Shards))
+			copy(shards, info.Shards)
+			info.Shards = shards
+		}
+		clone.Categories[name] = info
+	}
+	return &clone
 }
 
 func copyDir(src, dst string) error {

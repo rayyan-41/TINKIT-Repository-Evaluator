@@ -120,12 +120,64 @@ func loadCategoryFindings(cat string, info schema.CategoryInfo, dir string) []sc
 		return nil
 	}
 
+	// Not every category shard is a {findings: [...]} document. Decoding
+	// git_history or call_graph as one yields an empty finding list and a
+	// silently empty diff, which reads as "nothing changed" rather than as a
+	// failure to read. Each shape gets its own decoder.
+	switch cat {
+	case "git_history":
+		return commitsToFindings(data)
+	case "call_graph":
+		return callEdgesToFindings(data)
+	}
+
 	var shard schema.CategoryShard
 	if err := json.Unmarshal(data, &shard); err != nil {
 		return nil
 	}
 
 	return shard.Findings
+}
+
+// commitsToFindings projects a git_history shard onto the finding shape the
+// diff engine compares. Identity is the commit SHA, which is already stable.
+func commitsToFindings(data []byte) []schema.Finding {
+	var shard schema.GitHistoryShard
+	if err := json.Unmarshal(data, &shard); err != nil {
+		return nil
+	}
+
+	findings := make([]schema.Finding, 0, len(shard.RecentCommits))
+	for _, c := range shard.RecentCommits {
+		findings = append(findings, schema.Finding{
+			ID:         schema.ComputeFindingID("git_history", "git", c.SHA, "", c.SHA),
+			SourceTool: "git",
+			RuleID:     c.SHA,
+			Message:    c.Message,
+		})
+	}
+	return findings
+}
+
+// callEdgesToFindings projects a call_graph shard onto the finding shape. An
+// edge's identity is the from/to pair, so an edge appearing or disappearing
+// shows up as new or resolved.
+func callEdgesToFindings(data []byte) []schema.Finding {
+	var shard schema.CallGraphShard
+	if err := json.Unmarshal(data, &shard); err != nil {
+		return nil
+	}
+
+	findings := make([]schema.Finding, 0, len(shard.Edges))
+	for _, e := range shard.Edges {
+		findings = append(findings, schema.Finding{
+			ID:         schema.ComputeFindingID("call_graph", "callgraph", e.From+"->"+e.To, e.From, e.To),
+			SourceTool: "callgraph",
+			RuleID:     e.From + " -> " + e.To,
+			Message:    e.To,
+		})
+	}
+	return findings
 }
 
 func loadAPIEndpoints(info schema.CategoryInfo, dir string) []schema.Endpoint {
