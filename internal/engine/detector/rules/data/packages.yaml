@@ -11,6 +11,10 @@
     high: 0.7
     medium: 0.3
 
+# yarn and pnpm are only distinguishable from npm by their lockfile:
+# package.json alone is shared by all three. The thresholds require the
+# lockfile, so a plain package.json no longer reports npm, yarn and pnpm
+# simultaneously.
 - name: yarn
   category: sca
   signals:
@@ -21,8 +25,8 @@
       pattern: "package.json"
       weight: 0.5
   confidence_threshold:
-    high: 0.7
-    medium: 0.3
+    high: 1.2
+    medium: 0.9
 
 - name: pnpm
   category: sca
@@ -34,8 +38,8 @@
       pattern: "package.json"
       weight: 0.5
   confidence_threshold:
-    high: 0.7
-    medium: 0.3
+    high: 1.2
+    medium: 0.9
 
 - name: pip
   category: sca

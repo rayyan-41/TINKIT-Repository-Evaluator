@@ -22,7 +22,9 @@ func NewSignalEvaluator(repoPath string) *SignalEvaluator {
 func (e *SignalEvaluator) EvaluateSignal(sig rules.Signal) (bool, string, error) {
 	switch sig.Type {
 	case "file_content_pattern":
-		return e.evaluateFileContentPattern(sig.Pattern)
+		return e.evaluateFileContent(sig.Pattern, false)
+	case "file_content_regex":
+		return e.evaluateFileContent(sig.Pattern, true)
 	case "file_exists":
 		return e.evaluateFileExists(sig.Pattern)
 	case "manifest_exists":
@@ -36,15 +38,34 @@ func (e *SignalEvaluator) EvaluateSignal(sig rules.Signal) (bool, string, error)
 	}
 }
 
-func (e *SignalEvaluator) evaluateFileContentPattern(pattern string) (bool, string, error) {
-	re, err := regexp.Compile(pattern)
-	if err != nil {
-		return false, "", nil
+// evaluateFileContent scans the repo for a signal pattern.
+//
+// file_content_pattern is a literal substring, matching the plain-text
+// examples in design doc §7.5. It used to be compiled as a regex, which
+// silently broke every rule whose "pattern" contained regex metacharacters:
+// `require('express')` compiles to a regex matching `require'express'`, so
+// Express was undetectable, and `Flask(__name__)` had the same problem.
+// Rules that genuinely want a regex now say so with file_content_regex.
+func (e *SignalEvaluator) evaluateFileContent(pattern string, asRegex bool) (bool, string, error) {
+	var re *regexp.Regexp
+	if asRegex {
+		compiled, err := regexp.Compile(pattern)
+		if err != nil {
+			return false, "", nil
+		}
+		re = compiled
+	}
+
+	matches := func(line string) bool {
+		if re != nil {
+			return re.MatchString(line)
+		}
+		return strings.Contains(line, pattern)
 	}
 
 	found := false
 
-	err = filepath.Walk(e.repoPath, func(path string, info os.FileInfo, err error) error {
+	err := filepath.Walk(e.repoPath, func(path string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() {
 			return nil
 		}
@@ -63,7 +84,7 @@ func (e *SignalEvaluator) evaluateFileContentPattern(pattern string) (bool, stri
 
 		scanner := bufio.NewScanner(f)
 		for scanner.Scan() {
-			if re.MatchString(scanner.Text()) {
+			if matches(scanner.Text()) {
 				found = true
 				return filepath.SkipAll
 			}

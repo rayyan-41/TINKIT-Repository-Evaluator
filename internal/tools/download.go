@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,9 +13,22 @@ import (
 	"time"
 )
 
-// httpClient bounds every fetch. init is user-initiated and network-bound; a
-// hung connection should fail rather than stall the command indefinitely.
-var httpClient = &http.Client{Timeout: 10 * time.Minute}
+// httpClient bounds the parts of a fetch that can hang, without capping the
+// transfer itself.
+//
+// A single overall Client.Timeout also covers reading the body, so a large
+// asset on a slow link fails partway through even though it is progressing
+// fine -- that is how a 34 MB trufflehog download died at the ten-minute mark.
+// Connection, TLS and response-header stages are bounded instead, so a genuinely
+// dead connection still fails fast.
+var httpClient = &http.Client{
+	Transport: &http.Transport{
+		DialContext:           (&net.Dialer{Timeout: 30 * time.Second}).DialContext,
+		TLSHandshakeTimeout:   30 * time.Second,
+		ResponseHeaderTimeout: 60 * time.Second,
+		IdleConnTimeout:       90 * time.Second,
+	},
+}
 
 // ErrNotDownloadable is returned for tools Tinkit cannot fetch itself.
 type ErrNotDownloadable struct {

@@ -91,7 +91,7 @@
     - type: file_exists
       pattern: "config/routes.rb"
       weight: 0.5
-    - type: file_content_pattern
+    - type: file_content_regex
       pattern: "class.*Controller"
       weight: 0.3
   confidence_threshold:

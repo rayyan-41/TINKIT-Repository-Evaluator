@@ -47,21 +47,27 @@ func (d *RuleDetector) Detect(repoPath string) (DetectionResult, error) {
 		}, nil
 	}
 
-	confidence := matchedWeight / totalWeight
+	// Design doc §7.5 scores a rule by the *sum* of its matched signal weights
+	// against fixed thresholds (its own example: 0.8 + 0.1 = 0.9 clears a 0.7
+	// high threshold). Dividing by the total available weight instead made the
+	// thresholds mean something different for every rule, and made adding a
+	// signal to a rule quietly weaken it.
+	score := matchedWeight
 
 	var status schema.Status
 	var conf schema.Confidence
 
-	if confidence >= d.rule.ConfidenceThreshold.High {
+	switch {
+	case score >= d.rule.ConfidenceThreshold.High:
 		status = schema.StatusSucceeded
 		conf = schema.ConfidenceHigh
-	} else if confidence >= d.rule.ConfidenceThreshold.Medium {
+	case score >= d.rule.ConfidenceThreshold.Medium:
 		status = schema.StatusSucceeded
 		conf = schema.ConfidenceMedium
-	} else if confidence > 0 {
-		status = schema.StatusSucceeded
-		conf = schema.ConfidenceLow
-	} else {
+	default:
+		// Anything below the medium threshold is not a detection. Treating any
+		// non-zero score as "succeeded, low confidence" is what made a stray
+		// manage.py in a subdirectory detect Django -- the §14 negative case.
 		status = schema.StatusNotApplicable
 		conf = schema.ConfidenceLow
 	}
@@ -73,5 +79,6 @@ func (d *RuleDetector) Detect(repoPath string) (DetectionResult, error) {
 		Confidence: conf,
 		Signals:    signals,
 		Tools:      tools,
+		Category:   d.rule.Category,
 	}, nil
 }

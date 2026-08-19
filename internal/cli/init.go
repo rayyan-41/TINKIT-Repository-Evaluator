@@ -88,7 +88,7 @@ Writes tinkit.lock and default tinkit.config if none exists.`,
 
 			// Tools with no downloadable release binary are reported, not
 			// attempted. Pretending otherwise is what produced a wall of 404s.
-			if _, hasAsset := tool.AssetFor(platform); !tool.Downloadable() || !hasAsset {
+			if !tool.DownloadableOn(platform) {
 				external = append(external, tool)
 				continue
 			}

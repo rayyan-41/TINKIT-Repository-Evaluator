@@ -11,7 +11,7 @@ func TestEvaluateFileContentPattern(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "app.py"), []byte("from fastapi import FastAPI\n"), 0644)
 
 	e := NewSignalEvaluator(dir)
-	matched, signal, err := e.evaluateFileContentPattern("from fastapi import")
+	matched, signal, err := e.evaluateFileContent("from fastapi import", false)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -28,7 +28,7 @@ func TestEvaluateFileContentPattern_NoMatch(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "app.py"), []byte("print('hello')\n"), 0644)
 
 	e := NewSignalEvaluator(dir)
-	matched, _, err := e.evaluateFileContentPattern("from fastapi import")
+	matched, _, err := e.evaluateFileContent("from fastapi import", false)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

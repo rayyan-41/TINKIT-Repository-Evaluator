@@ -63,8 +63,17 @@ type ToolInfo struct {
 	Assets map[string]Asset
 }
 
-// Downloadable reports whether Tinkit can fetch this tool itself.
-func (t ToolInfo) Downloadable() bool { return t.ExternalInstall == "" && len(t.Assets) > 0 }
+// Downloadable reports whether Tinkit publishes any fetchable asset for this
+// tool at all. Per-platform availability is a separate question -- answer it
+// with AssetFor, since a tool can ship a binary on one platform and require a
+// package manager on another (universal-ctags is Windows-only here).
+func (t ToolInfo) Downloadable() bool { return len(t.Assets) > 0 }
+
+// DownloadableOn reports whether Tinkit can fetch this tool for a platform.
+func (t ToolInfo) DownloadableOn(p Platform) bool {
+	_, ok := t.AssetFor(p)
+	return ok
+}
 
 // AssetFor returns the asset for a platform, if the tool ships one.
 func (t ToolInfo) AssetFor(p Platform) (Asset, bool) {

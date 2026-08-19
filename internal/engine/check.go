@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -77,9 +78,9 @@ func RunCheck(repoPath string, cfg *config.TinkitConfig) (*schema.TinkitCheck, e
 		Stats:               stats,
 		FrameworksDetected:  frameworks,
 		CodeOrganization: schema.CodeOrganization{
-			Style:                     classification.Style,
-			Confidence:                classification.Confidence,
-			Signals:                   classification.Signals,
+			Style:                       classification.Style,
+			Confidence:                  classification.Confidence,
+			Signals:                     classification.Signals,
 			RecommendedGroupingStrategy: classification.GroupingStrategy,
 		},
 		Applicability: applicability,
@@ -222,16 +223,16 @@ func extensionToLanguage(ext string) string {
 		".py": "Python", ".pyw": "Python",
 		".js": "JavaScript", ".jsx": "JavaScript", ".mjs": "JavaScript",
 		".ts": "TypeScript", ".tsx": "TypeScript",
-		".go": "Go",
+		".go":   "Go",
 		".java": "Java",
-		".rb": "Ruby",
-		".rs": "Rust",
-		".c": "C", ".h": "C",
+		".rb":   "Ruby",
+		".rs":   "Rust",
+		".c":    "C", ".h": "C",
 		".cpp": "C++", ".cxx": "C++", ".cc": "C++", ".hpp": "C++",
-		".cs": "C#",
-		".php": "PHP",
+		".cs":    "C#",
+		".php":   "PHP",
 		".swift": "Swift",
-		".kt": "Kotlin", ".kts": "Kotlin",
+		".kt":    "Kotlin", ".kts": "Kotlin",
 	}
 	return langMap[ext]
 }
@@ -252,20 +253,54 @@ func sortLargestFiles(files []schema.LargestFile) {
 	}
 }
 
+// buildFrameworks projects detector results onto the frameworks_detected block.
+//
+// Three defects lived here. Every entry was labelled category "api", so
+// languages, package managers and IaC files all claimed to be web frameworks.
+// The layer-noun dictionary used for structural classification (§7.2) was
+// included too, so `controllers` and `services` appeared as detected
+// frameworks. And the result map was iterated directly, so the output order
+// changed between runs on an unchanged repo -- a straight violation of the
+// §2.1 determinism constraint, and one the determinism test did not look at.
 func buildFrameworks(detResults map[string]detector.DetectionResult) []schema.Framework {
-	var frameworks []schema.Framework
+	frameworks := make([]schema.Framework, 0, len(detResults))
+
 	for name, result := range detResults {
-		if result.Status == schema.StatusSucceeded {
-			frameworks = append(frameworks, schema.Framework{
-				Name:       name,
-				Category:   "api",
-				Confidence: result.Confidence,
-				Signals:    result.Signals,
-			})
+		if result.Status != schema.StatusSucceeded {
+			continue
 		}
+		// Layer nouns are an internal input to structural classification, not
+		// something detected *in* the repo for a consumer to read.
+		if result.Category == categoryLayerNoun {
+			continue
+		}
+
+		category := result.Category
+		if category == "" {
+			category = "unknown"
+		}
+
+		frameworks = append(frameworks, schema.Framework{
+			Name:       name,
+			Category:   category,
+			Confidence: result.Confidence,
+			Signals:    result.Signals,
+		})
 	}
+
+	sort.Slice(frameworks, func(i, j int) bool {
+		if frameworks[i].Category != frameworks[j].Category {
+			return frameworks[i].Category < frameworks[j].Category
+		}
+		return frameworks[i].Name < frameworks[j].Name
+	})
+
 	return frameworks
 }
+
+// categoryLayerNoun is the rule category holding the technical-layer noun
+// dictionary from §7.6.
+const categoryLayerNoun = "layer_noun"
 
 func buildApplicability(detResults map[string]detector.DetectionResult, stats schema.RepoStats, cfg *config.TinkitConfig) map[string]schema.ApplicabilityEntry {
 	applicability := make(map[string]schema.ApplicabilityEntry)
@@ -427,21 +462,21 @@ func isWebFramework(name string) bool {
 func computeEstimate(stats schema.RepoStats) schema.Estimate {
 	if stats.TotalLOC < 100000 {
 		return schema.Estimate{
-			RecommendedMode:         "complete",
+			RecommendedMode:          "complete",
 			EstimatedDurationSeconds: stats.TotalLOC / 300,
-			Reasoning:               "repo under 100k LOC; full-depth run is feasible",
+			Reasoning:                "repo under 100k LOC; full-depth run is feasible",
 		}
 	} else if stats.TotalLOC < 500000 {
 		return schema.Estimate{
-			RecommendedMode:         "complete",
+			RecommendedMode:          "complete",
 			EstimatedDurationSeconds: stats.TotalLOC / 200,
-			Reasoning:               "mid-size repo; full-depth run recommended",
+			Reasoning:                "mid-size repo; full-depth run recommended",
 		}
 	} else {
 		return schema.Estimate{
-			RecommendedMode:         "fast",
+			RecommendedMode:          "fast",
 			EstimatedDurationSeconds: stats.TotalLOC / 500,
-			Reasoning:               "large repo; consider fast mode or incremental scanning",
+			Reasoning:                "large repo; consider fast mode or incremental scanning",
 		}
 	}
 }
