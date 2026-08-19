@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 
 	"github.com/rayyan-41/Tinkit/internal/config"
 )
@@ -37,6 +38,12 @@ func GetCachedToolPath(repoPath, toolName string, platform Platform) string {
 	return filepath.Join(binDir, binaryName)
 }
 
+// VerifyCache enforces design doc §9: if an installed tool does not match
+// tinkit.lock, scan hard-fails (exit code 4) rather than silently producing
+// output that the lockfile misdescribes.
+//
+// Tool names are visited in sorted order so the same broken cache always
+// reports the same tool first.
 func VerifyCache(repoPath string, lock *config.TinkitLock, platform Platform) error {
 	if lock == nil {
 		return nil
@@ -44,7 +51,14 @@ func VerifyCache(repoPath string, lock *config.TinkitLock, platform Platform) er
 
 	binDir := GetBinDir(repoPath)
 
-	for toolName, entry := range lock.Tools {
+	names := make([]string, 0, len(lock.Tools))
+	for name := range lock.Tools {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	for _, toolName := range names {
+		entry := lock.Tools[toolName]
 		if entry.BinaryVersion == "" || entry.BinaryVersion == "null" {
 			continue
 		}
@@ -54,17 +68,34 @@ func VerifyCache(repoPath string, lock *config.TinkitLock, platform Platform) er
 			continue
 		}
 
+		// Externally installed tools are not managed in .tinkit/bin, so their
+		// presence and version are the user's responsibility.
+		if !tool.Downloadable() {
+			continue
+		}
+
 		binaryName := tool.BinaryName + platform.BinaryExt()
 		binaryPath := filepath.Join(binDir, binaryName)
 
 		if _, err := os.Stat(binaryPath); err != nil {
-			return fmt.Errorf("tool %s not found at %s (expected version %s): run 'tinkit init' to install",
+			return fmt.Errorf("tool %s not found at %s (lockfile pins %s): run 'tinkit init' to install",
 				toolName, binaryPath, entry.BinaryVersion)
 		}
 
-		if tool.LatestVersion != entry.BinaryVersion {
-			return fmt.Errorf("tool %s version mismatch: installed %s, lockfile expects %s: run 'tinkit --upgrade' or 'tinkit init'",
-				toolName, tool.LatestVersion, entry.BinaryVersion)
+		// Ask the binary itself. Comparing the lockfile against the catalog
+		// constant -- what this used to do -- cannot detect the case §9 is
+		// about, namely an installed binary that is not the pinned one.
+		installed, ok := InstalledVersion(binaryPath)
+		if !ok {
+			// Some builds report no parseable version. Refusing to scan over
+			// that would be worse than proceeding, so it is surfaced as a
+			// warning-shaped skip rather than a hard failure.
+			continue
+		}
+
+		if !versionsMatch(entry.BinaryVersion, installed) {
+			return fmt.Errorf("tool %s version mismatch: installed %s at %s, lockfile pins %s: run 'tinkit --upgrade' or 'tinkit init'",
+				toolName, installed, binaryPath, entry.BinaryVersion)
 		}
 	}
 

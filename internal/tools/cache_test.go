@@ -2,7 +2,10 @@ package tools
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/rayyan-41/Tinkit/internal/config"
@@ -79,13 +82,17 @@ func TestVerifyCache_MissingTool(t *testing.T) {
 	}
 }
 
-func TestVerifyCache_VersionMismatch(t *testing.T) {
+// A file that reports no parseable version is not treated as a mismatch:
+// refusing to scan because a tool has an unusual --version banner would be
+// worse than proceeding. The mismatch path is covered by
+// TestVerifyCache_DetectsSwappedBinary, which uses a binary that does report one.
+func TestVerifyCache_UnparseableVersionIsNotAMismatch(t *testing.T) {
 	dir := t.TempDir()
-	platform := Platform{OS: "linux", Arch: "amd64"}
+	platform := DetectPlatform()
 
 	binDir := GetBinDir(dir)
 	os.MkdirAll(binDir, 0755)
-	os.WriteFile(filepath.Join(binDir, "rg"), []byte("fake"), 0755)
+	os.WriteFile(filepath.Join(binDir, "rg"+platform.BinaryExt()), []byte("fake"), 0755)
 
 	lock := &config.TinkitLock{
 		Tools: map[string]config.ToolEntry{
@@ -93,8 +100,100 @@ func TestVerifyCache_VersionMismatch(t *testing.T) {
 		},
 	}
 
+	if err := VerifyCache(dir, lock, platform); err != nil {
+		t.Errorf("expected no hard failure for an unparseable version, got: %v", err)
+	}
+}
+
+// §9: an installed tool that does not match tinkit.lock must hard-fail.
+//
+// The old check compared the lockfile against the catalog constant compiled
+// into Tinkit, so it could only ever notice "this lockfile predates this
+// build" -- a binary swapped by hand, which is exactly the case §9 describes,
+// went undetected. This builds a real executable that reports a known version.
+func TestVerifyCache_DetectsSwappedBinary(t *testing.T) {
+	platform := DetectPlatform()
+	dir := t.TempDir()
+	binDir := GetBinDir(dir)
+	if err := os.MkdirAll(binDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	stub := filepath.Join(binDir, "rg"+platform.BinaryExt())
+	writeVersionStub(t, stub, "ripgrep 9.9.9")
+
+	lock := &config.TinkitLock{
+		Tools: map[string]config.ToolEntry{
+			"ripgrep": {BinaryVersion: "15.2.0"},
+		},
+	}
+
 	err := VerifyCache(dir, lock, platform)
 	if err == nil {
-		t.Error("expected error for version mismatch")
+		t.Fatal("expected a mismatch for an installed 9.9.9 against a pinned 15.2.0")
+	}
+	if !strings.Contains(err.Error(), "9.9.9") || !strings.Contains(err.Error(), "15.2.0") {
+		t.Errorf("error should name both versions, got: %v", err)
+	}
+}
+
+func TestVerifyCache_MatchingBinaryPasses(t *testing.T) {
+	platform := DetectPlatform()
+	dir := t.TempDir()
+	binDir := GetBinDir(dir)
+	if err := os.MkdirAll(binDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	stub := filepath.Join(binDir, "rg"+platform.BinaryExt())
+	writeVersionStub(t, stub, "ripgrep 15.2.0")
+
+	lock := &config.TinkitLock{
+		Tools: map[string]config.ToolEntry{
+			"ripgrep": {BinaryVersion: "15.2.0"},
+		},
+	}
+
+	if err := VerifyCache(dir, lock, platform); err != nil {
+		t.Errorf("expected a matching version to pass, got: %v", err)
+	}
+}
+
+// Externally installed tools live outside .tinkit/bin, so their absence there
+// is not a lockfile violation.
+func TestVerifyCache_SkipsExternallyInstalledTools(t *testing.T) {
+	dir := t.TempDir()
+	lock := &config.TinkitLock{
+		Tools: map[string]config.ToolEntry{
+			"semgrep": {BinaryVersion: "1.173.0"},
+		},
+	}
+
+	if err := VerifyCache(dir, lock, DetectPlatform()); err != nil {
+		t.Errorf("expected externally installed tools to be skipped, got: %v", err)
+	}
+}
+
+// writeVersionStub creates a tiny executable that prints a version banner.
+func writeVersionStub(t *testing.T, path, banner string) {
+	t.Helper()
+
+	if runtime.GOOS == "windows" {
+		// A .exe cannot be faked with a script, so build one.
+		src := filepath.Join(t.TempDir(), "main.go")
+		prog := "package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(\"" + banner + "\") }\n"
+		if err := os.WriteFile(src, []byte(prog), 0644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("go", "build", "-o", path, src)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Skipf("could not build version stub: %v: %s", err, out)
+		}
+		return
+	}
+
+	script := "#!/bin/sh\necho '" + banner + "'\n"
+	if err := os.WriteFile(path, []byte(script), 0755); err != nil {
+		t.Fatal(err)
 	}
 }

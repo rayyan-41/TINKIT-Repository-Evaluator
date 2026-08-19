@@ -28,7 +28,7 @@ func (a *OSVScannerAdapter) IsApplicable(check *schema.TinkitCheck) bool {
 }
 
 func (a *OSVScannerAdapter) Run(ctx context.Context, repoPath string, opts RunOptions) (*CategoryResult, error) {
-	cmd := exec.CommandContext(ctx, "osv-scanner", "scan", "--json", repoPath)
+	cmd := exec.CommandContext(ctx, opts.Tool("osv-scanner"), "scan", "--json", repoPath)
 	output, err := cmd.Output()
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {

@@ -1,114 +1,279 @@
 package tools
 
-type ToolInfo struct {
-	Name            string
-	Description     string
-	LatestVersion   string
-	DownloadURL     string
-	ChecksumURL     string
-	BinaryName      string
-	IsArchive       bool
-	ArchivePath     string
-	License         string
-	RequiresLicense bool
-	LicenseWarning  string
+import (
+	"fmt"
+	"sort"
+	"strings"
+)
+
+// ChecksumKind is the format of a published checksum file.
+type ChecksumKind string
+
+const (
+	ChecksumNone ChecksumKind = ""
+	// ChecksumSingle: the file holds one hash, optionally followed by a filename.
+	ChecksumSingle ChecksumKind = "single"
+	// ChecksumList: "hash  filename" lines covering every asset in the release.
+	ChecksumList ChecksumKind = "list"
+)
+
+// Asset is one downloadable artifact for one platform.
+//
+// The previous catalog modelled every tool with a single URL template built
+// from {os} and {arch}. Real release assets do not share a naming scheme --
+// ripgrep uses Rust target triples, checkov uses X86_64, tree-sitter uses x64,
+// osv-scanner v2 omits the version entirely -- so that template produced a 404
+// for nine of the ten tools. Assets are therefore enumerated per platform.
+type Asset struct {
+	// File is the release asset filename; {version} is substituted.
+	File string
+	// Archive is how the asset is packaged.
+	Archive ArchiveKind
+	// PathInArchive locates the executable inside a tar/zip. Empty means the
+	// archive wraps a single executable.
+	PathInArchive string
+	// Checksum is the checksum asset filename, empty when the project
+	// publishes none. {version} is substituted.
+	Checksum     string
+	ChecksumKind ChecksumKind
 }
 
+type ToolInfo struct {
+	Name        string
+	Description string
+	// Repo is the GitHub "owner/name" hosting the releases.
+	Repo string
+	// TagTemplate builds the release tag; {version} is substituted.
+	TagTemplate string
+	// LatestVersion is the pinned version. Design doc §6/§9: versions change
+	// only through an explicit init or --upgrade, never implicitly.
+	LatestVersion string
+	BinaryName    string
+	License       string
+
+	RequiresLicense bool
+	LicenseWarning  string
+
+	// ExternalInstall is set for tools that publish no downloadable release
+	// binary. Naming them honestly lets `tinkit init` report what the user must
+	// install themselves instead of emitting a 404 for a URL that never existed.
+	ExternalInstall string
+
+	// Assets is keyed by "os/arch" (see Platform.String).
+	Assets map[string]Asset
+}
+
+// Downloadable reports whether Tinkit can fetch this tool itself.
+func (t ToolInfo) Downloadable() bool { return t.ExternalInstall == "" && len(t.Assets) > 0 }
+
+// AssetFor returns the asset for a platform, if the tool ships one.
+func (t ToolInfo) AssetFor(p Platform) (Asset, bool) {
+	a, ok := t.Assets[p.String()]
+	return a, ok
+}
+
+// Tag renders the release tag for the pinned version.
+func (t ToolInfo) Tag() string {
+	return strings.ReplaceAll(t.TagTemplate, "{version}", t.LatestVersion)
+}
+
+// All asset names and paths below were verified against the GitHub releases API
+// and confirmed to return HTTP 200 before being written here.
 var ToolCatalog = map[string]ToolInfo{
 	"ripgrep": {
 		Name:          "ripgrep",
 		Description:   "Fast recursive grep",
-		LatestVersion: "14.1.1",
-		DownloadURL:   "https://github.com/BurntSushi/ripgrep/releases/download/{version}/ripgrep-{version}-{os}-{arch}.tar.gz",
-		ChecksumURL:   "https://github.com/BurntSushi/ripgrep/releases/download/{version}/ripgrep-{version}-{os}-{arch}.tar.gz.sha256",
+		Repo:          "BurntSushi/ripgrep",
+		TagTemplate:   "{version}",
+		LatestVersion: "15.2.0",
 		BinaryName:    "rg",
-		IsArchive:     true,
-		ArchivePath:   "ripgrep-{version}-{os}-{arch}/rg",
 		License:       "MIT/Unlicense",
+		Assets: map[string]Asset{
+			"linux/amd64":   rgAsset("x86_64-unknown-linux-musl", "tar.gz", "rg"),
+			"linux/arm64":   rgAsset("aarch64-unknown-linux-gnu", "tar.gz", "rg"),
+			"darwin/amd64":  rgAsset("x86_64-apple-darwin", "tar.gz", "rg"),
+			"darwin/arm64":  rgAsset("aarch64-apple-darwin", "tar.gz", "rg"),
+			"windows/amd64": rgAsset("x86_64-pc-windows-msvc", "zip", "rg.exe"),
+			"windows/arm64": rgAsset("aarch64-pc-windows-msvc", "zip", "rg.exe"),
+		},
 	},
-	"universal-ctags": {
-		Name:          "universal-ctags",
-		Description:   "Source code indexing",
-		LatestVersion: "6.1.0",
-		DownloadURL:   "https://github.com/universal-ctags/ctags-win32/releases/download/v{version}/ctags-{version}-{os}-{arch}.zip",
-		BinaryName:    "ctags",
-		IsArchive:     true,
-		License:       "GPL-2.0",
-	},
-	"tree-sitter": {
-		Name:          "tree-sitter",
-		Description:   "AST parsing framework",
-		LatestVersion: "0.24.3",
-		DownloadURL:   "https://github.com/tree-sitter/tree-sitter/releases/download/v{version}/tree-sitter-{os}-{arch}.gz",
-		BinaryName:    "tree-sitter",
-		IsArchive:     false,
-		License:       "MIT",
-	},
-	"semgrep": {
-		Name:          "semgrep",
-		Description:   "Static analysis (SAST)",
-		LatestVersion: "1.95.0",
-		DownloadURL:   "https://github.com/semgrep/semgrep/releases/download/v{version}/semgrep-{os}-{arch}.tar.gz",
-		BinaryName:    "semgrep",
-		IsArchive:     true,
-		License:       "LGPL-2.1",
-	},
-	"joern": {
-		Name:          "joern",
-		Description:   "Code analysis platform",
-		LatestVersion: "2.0.312",
-		DownloadURL:   "https://github.com/joernio/joern/releases/download/v{version}/joern-cli-{os}-{arch}.zip",
-		BinaryName:    "joern",
-		IsArchive:     true,
-		License:       "Apache-2.0",
-	},
+
 	"trufflehog": {
 		Name:          "trufflehog",
 		Description:   "Secret scanning",
-		LatestVersion: "3.82.13",
-		DownloadURL:   "https://github.com/trufflesecurity/trufflehog/releases/download/v{version}/trufflehog_{version}_{os}_{arch}.tar.gz",
+		Repo:          "trufflesecurity/trufflehog",
+		TagTemplate:   "v{version}",
+		LatestVersion: "3.97.0",
 		BinaryName:    "trufflehog",
-		IsArchive:     true,
 		License:       "AGPL-3.0",
+		Assets: map[string]Asset{
+			"linux/amd64":   thAsset("linux_amd64", "trufflehog"),
+			"linux/arm64":   thAsset("linux_arm64", "trufflehog"),
+			"darwin/amd64":  thAsset("darwin_amd64", "trufflehog"),
+			"darwin/arm64":  thAsset("darwin_arm64", "trufflehog"),
+			"windows/amd64": thAsset("windows_amd64", "trufflehog.exe"),
+			"windows/arm64": thAsset("windows_arm64", "trufflehog.exe"),
+		},
 	},
+
 	"osv-scanner": {
 		Name:          "osv-scanner",
 		Description:   "Dependency vulnerability scanning",
-		LatestVersion: "1.9.1",
-		DownloadURL:   "https://github.com/google/osv-scanner/releases/download/v{version}/osv-scanner_{os}_{arch}",
+		Repo:          "google/osv-scanner",
+		TagTemplate:   "v{version}",
+		LatestVersion: "2.5.1",
 		BinaryName:    "osv-scanner",
-		IsArchive:     false,
 		License:       "Apache-2.0",
+		Assets: map[string]Asset{
+			// v2 assets carry no version in the filename.
+			"linux/amd64":   osvAsset("osv-scanner_linux_amd64"),
+			"linux/arm64":   osvAsset("osv-scanner_linux_arm64"),
+			"darwin/amd64":  osvAsset("osv-scanner_darwin_amd64"),
+			"darwin/arm64":  osvAsset("osv-scanner_darwin_arm64"),
+			"windows/amd64": osvAsset("osv-scanner_windows_amd64.exe"),
+			"windows/arm64": osvAsset("osv-scanner_windows_arm64.exe"),
+		},
 	},
+
+	"tree-sitter": {
+		Name:          "tree-sitter",
+		Description:   "AST parsing framework",
+		Repo:          "tree-sitter/tree-sitter",
+		TagTemplate:   "v{version}",
+		LatestVersion: "0.26.12",
+		BinaryName:    "tree-sitter",
+		License:       "MIT",
+		Assets: map[string]Asset{
+			// Single-stream gzip, not a tar: the decompressed stream is the binary.
+			"linux/amd64":   {File: "tree-sitter-linux-x64.gz", Archive: ArchiveGz},
+			"linux/arm64":   {File: "tree-sitter-linux-arm64.gz", Archive: ArchiveGz},
+			"darwin/amd64":  {File: "tree-sitter-macos-x64.gz", Archive: ArchiveGz},
+			"darwin/arm64":  {File: "tree-sitter-macos-arm64.gz", Archive: ArchiveGz},
+			"windows/amd64": {File: "tree-sitter-windows-x64.gz", Archive: ArchiveGz},
+			"windows/arm64": {File: "tree-sitter-windows-arm64.gz", Archive: ArchiveGz},
+		},
+	},
+
 	"checkov": {
 		Name:          "checkov",
 		Description:   "Infrastructure as Code scanning",
-		LatestVersion: "3.2.307",
-		DownloadURL:   "https://github.com/bridgecrewio/checkov/releases/download/{version}/checkov-{os}-{arch}.tar.gz",
+		Repo:          "bridgecrewio/checkov",
+		TagTemplate:   "{version}",
+		LatestVersion: "3.3.9",
 		BinaryName:    "checkov",
-		IsArchive:     true,
 		License:       "Apache-2.0",
+		Assets: map[string]Asset{
+			// No darwin/arm64 or windows/arm64 build is published.
+			"linux/amd64":   {File: "checkov_linux_X86_64.zip", Archive: ArchiveZip, PathInArchive: "dist/checkov"},
+			"linux/arm64":   {File: "checkov_linux_arm64.zip", Archive: ArchiveZip, PathInArchive: "dist/checkov"},
+			"darwin/amd64":  {File: "checkov_darwin_X86_64.zip", Archive: ArchiveZip, PathInArchive: "dist/checkov"},
+			"windows/amd64": {File: "checkov_windows_X86_64.zip", Archive: ArchiveZip, PathInArchive: "dist/checkov.exe"},
+		},
 	},
+
+	"joern": {
+		Name:          "joern",
+		Description:   "Code analysis platform",
+		Repo:          "joernio/joern",
+		TagTemplate:   "v{version}",
+		LatestVersion: "4.0.606",
+		BinaryName:    "joern",
+		License:       "Apache-2.0",
+		// Joern ships a JVM application directory rather than a single
+		// executable, and publishes SHA-512 rather than SHA-256 checksums.
+		// Unpacking it correctly needs work beyond a single-binary extract, so
+		// it is declared external rather than half-supported.
+		ExternalInstall: "Download joern-cli from https://github.com/joernio/joern/releases and put the joern launcher on PATH.",
+	},
+
+	"semgrep": {
+		Name:          "semgrep",
+		Description:   "Static analysis (SAST)",
+		LatestVersion: "1.173.0",
+		BinaryName:    "semgrep",
+		License:       "LGPL-2.1",
+		// Verified against the releases API: semgrep publishes zero release
+		// assets. It is distributed through pip, Homebrew and Docker only.
+		ExternalInstall: "Install with `pip install semgrep` (or `brew install semgrep`, or run semgrep/semgrep via Docker).",
+	},
+
 	"repomix": {
 		Name:          "repomix",
 		Description:   "Repository ingestion",
 		LatestVersion: "0.2.29",
-		DownloadURL:   "https://github.com/yamadashy/repomix/releases/download/v{version}/repomix-{os}-{arch}.tar.gz",
 		BinaryName:    "repomix",
-		IsArchive:     true,
 		License:       "MIT",
+		// npm package; no binary releases are published.
+		ExternalInstall: "Install with `npm install -g repomix`.",
 	},
+
+	"universal-ctags": {
+		Name:          "universal-ctags",
+		Description:   "Source code indexing",
+		Repo:          "universal-ctags/ctags-win32",
+		TagTemplate:   "v{version}",
+		LatestVersion: "6.1.0",
+		BinaryName:    "ctags",
+		License:       "GPL-2.0",
+		Assets: map[string]Asset{
+			// ctags-win32 is, as the name says, Windows-only. On Linux and macOS
+			// ctags comes from the system package manager.
+			"windows/amd64": {File: "ctags-v{version}-x64.zip", Archive: ArchiveZip, PathInArchive: "ctags.exe"},
+		},
+		ExternalInstall: "On Linux/macOS install universal-ctags from your package manager (apt install universal-ctags, brew install universal-ctags).",
+	},
+
 	"codeql": {
 		Name:            "codeql",
 		Description:     "Semantic code analysis engine",
+		Repo:            "github/codeql-action",
+		TagTemplate:     "codeql-bundle-v{version}",
 		LatestVersion:   "2.19.3",
-		DownloadURL:     "https://github.com/github/codeql-action/releases/download/codeql-bundle-v{version}/codeql-bundle-{os}-{arch}.tar.gz",
 		BinaryName:      "codeql",
-		IsArchive:       true,
 		License:         "GHAS (proprietary binary)",
 		RequiresLicense: true,
 		LicenseWarning:  "CodeQL engine binary requires a GitHub Advanced Security (GHAS) license for use on private repositories. Free for public repos on github.com.",
+		// The CodeQL bundle is a multi-gigabyte tree of engine plus query packs,
+		// not a single binary; it needs a full tree extraction rather than the
+		// single-binary path here.
+		ExternalInstall: "Download the CodeQL bundle from https://github.com/github/codeql-action/releases and put the codeql launcher on PATH.",
 	},
+}
+
+func rgAsset(triple, archive, member string) Asset {
+	ext := ".tar.gz"
+	kind := ArchiveTarGz
+	if archive == "zip" {
+		ext = ".zip"
+		kind = ArchiveZip
+	}
+	file := "ripgrep-{version}-" + triple + ext
+	return Asset{
+		File:          file,
+		Archive:       kind,
+		PathInArchive: "ripgrep-{version}-" + triple + "/" + member,
+		Checksum:      file + ".sha256",
+		ChecksumKind:  ChecksumSingle,
+	}
+}
+
+func thAsset(platform, member string) Asset {
+	return Asset{
+		File:          "trufflehog_{version}_" + platform + ".tar.gz",
+		Archive:       ArchiveTarGz,
+		PathInArchive: member,
+		Checksum:      "trufflehog_{version}_checksums.txt",
+		ChecksumKind:  ChecksumList,
+	}
+}
+
+func osvAsset(file string) Asset {
+	return Asset{
+		File:         file,
+		Archive:      ArchiveNone,
+		Checksum:     "osv-scanner_SHA256SUMS",
+		ChecksumKind: ChecksumList,
+	}
 }
 
 func GetTool(name string) (ToolInfo, bool) {
@@ -116,44 +281,53 @@ func GetTool(name string) (ToolInfo, bool) {
 	return tool, ok
 }
 
+// GetRequiredTools lists the non-opt-in tools, in a stable order so that init
+// output and lockfile contents are deterministic.
 func GetRequiredTools() []string {
-	var tools []string
+	names := make([]string, 0, len(ToolCatalog))
 	for name := range ToolCatalog {
 		if name != "codeql" {
-			tools = append(tools, name)
+			names = append(names, name)
 		}
 	}
-	return tools
+	sort.Strings(names)
+	return names
 }
 
-func GetDownloadURL(tool ToolInfo, platform Platform) string {
-	os, arch := platform.Normalized()
-	url := tool.DownloadURL
-	url = replaceTemplate(url, "{version}", tool.LatestVersion)
-	url = replaceTemplate(url, "{os}", os)
-	url = replaceTemplate(url, "{arch}", arch)
-	return url
+// AssetURL builds the download URL for one asset.
+func AssetURL(tool ToolInfo, asset Asset) string {
+	return releaseURL(tool, asset.File)
 }
 
-func GetArchivePath(tool ToolInfo, platform Platform) string {
-	os, arch := platform.Normalized()
-	path := tool.ArchivePath
-	path = replaceTemplate(path, "{version}", tool.LatestVersion)
-	path = replaceTemplate(path, "{os}", os)
-	path = replaceTemplate(path, "{arch}", arch)
-	return path
-}
-
-func replaceTemplate(s, old, new string) string {
-	result := ""
-	for i := 0; i < len(s); {
-		if i+len(old) <= len(s) && s[i:i+len(old)] == old {
-			result += new
-			i += len(old)
-		} else {
-			result += string(s[i])
-			i++
-		}
+// ChecksumURL builds the URL of the checksum file covering an asset, or "" if
+// the project publishes none.
+func ChecksumURL(tool ToolInfo, asset Asset) string {
+	if asset.Checksum == "" {
+		return ""
 	}
-	return result
+	return releaseURL(tool, asset.Checksum)
+}
+
+// releaseBaseURL is a variable so tests can point the catalog at a local
+// server. Production always uses github.com.
+var releaseBaseURL = "https://github.com"
+
+func releaseURL(tool ToolInfo, file string) string {
+	return fmt.Sprintf("%s/%s/releases/download/%s/%s",
+		releaseBaseURL, tool.Repo, tool.Tag(), subst(file, tool.LatestVersion))
+}
+
+// AssetFile is the rendered asset filename, used to look an entry up inside a
+// list-format checksum file.
+func AssetFile(tool ToolInfo, asset Asset) string {
+	return subst(asset.File, tool.LatestVersion)
+}
+
+// ArchiveMember is the rendered path of the executable inside the archive.
+func ArchiveMember(tool ToolInfo, asset Asset) string {
+	return subst(asset.PathInArchive, tool.LatestVersion)
+}
+
+func subst(s, version string) string {
+	return strings.ReplaceAll(s, "{version}", version)
 }

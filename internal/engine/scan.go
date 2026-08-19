@@ -11,6 +11,7 @@ import (
 	"github.com/rayyan-41/Tinkit/internal/config"
 	"github.com/rayyan-41/Tinkit/internal/output"
 	"github.com/rayyan-41/Tinkit/internal/schema"
+	"github.com/rayyan-41/Tinkit/internal/tools"
 )
 
 type ScanResult struct {
@@ -49,6 +50,7 @@ func RunScan(repoPath string, check *schema.TinkitCheck, lock *config.TinkitLock
 
 	opts := adapters.RunOptions{
 		ExcludePatterns: cfg.Exclude,
+		BinDir:          tools.GetBinDir(absPath),
 	}
 
 	results, err := registry.RunAll(ctx, check, absPath, opts, maxParallel)

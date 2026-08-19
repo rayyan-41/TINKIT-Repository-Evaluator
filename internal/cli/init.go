@@ -77,9 +77,19 @@ Writes tinkit.lock and default tinkit.config if none exists.`,
 			Tools:             make(map[string]config.ToolEntry),
 		}
 
+		var installed, failed []string
+		var external []tools.ToolInfo
+
 		for _, name := range toolNames {
 			tool, ok := tools.GetTool(name)
 			if !ok {
+				continue
+			}
+
+			// Tools with no downloadable release binary are reported, not
+			// attempted. Pretending otherwise is what produced a wall of 404s.
+			if _, hasAsset := tool.AssetFor(platform); !tool.Downloadable() || !hasAsset {
+				external = append(external, tool)
 				continue
 			}
 
@@ -87,10 +97,12 @@ Writes tinkit.lock and default tinkit.config if none exists.`,
 
 			if err := tools.DownloadTool(tool, platform, toolsDir); err != nil {
 				fmt.Printf(" FAILED: %v\n", err)
+				failed = append(failed, name)
 				continue
 			}
 
 			fmt.Println(" OK")
+			installed = append(installed, name)
 
 			lock.Tools[name] = config.ToolEntry{
 				BinaryVersion: tool.LatestVersion,
@@ -111,9 +123,34 @@ Writes tinkit.lock and default tinkit.config if none exists.`,
 			fmt.Printf("Warning: could not update .gitignore: %v\n", err)
 		}
 
-		fmt.Printf("\nInitialized %d tools in %s\n", len(lock.Tools), toolsDir)
+		fmt.Printf("\nInstalled %d of %d downloadable tools in %s\n",
+			len(installed), len(installed)+len(failed), toolsDir)
+
+		if len(external) > 0 {
+			fmt.Println("\nInstall separately (no release binary is published for this platform):")
+			for _, tool := range external {
+				fmt.Printf("  %-16s %s\n", tool.Name, tool.ExternalInstall)
+			}
+		}
+
+		// init previously exited 0 after every single download had failed,
+		// reporting "Initialized 1 tools" for a cache containing nothing
+		// usable. A failed install is a failed init.
+		if len(failed) > 0 {
+			return &InstallError{Tools: failed}
+		}
+
 		return nil
 	},
+}
+
+// InstallError reports tools that were expected to install and did not.
+type InstallError struct {
+	Tools []string
+}
+
+func (e *InstallError) Error() string {
+	return fmt.Sprintf("failed to install: %s", strings.Join(e.Tools, ", "))
 }
 
 func init() {

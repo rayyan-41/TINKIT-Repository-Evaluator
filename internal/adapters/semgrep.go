@@ -35,7 +35,7 @@ func (a *SemgrepAdapter) Run(ctx context.Context, repoPath string, opts RunOptio
 	}
 	args = append(args, repoPath)
 
-	cmd := exec.CommandContext(ctx, "semgrep", args...)
+	cmd := exec.CommandContext(ctx, opts.Tool("semgrep"), args...)
 	output, err := cmd.Output()
 	if err != nil {
 		return &CategoryResult{

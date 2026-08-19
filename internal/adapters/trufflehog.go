@@ -29,7 +29,7 @@ func (a *TruffleHogAdapter) IsApplicable(check *schema.TinkitCheck) bool {
 }
 
 func (a *TruffleHogAdapter) Run(ctx context.Context, repoPath string, opts RunOptions) (*CategoryResult, error) {
-	cmd := exec.CommandContext(ctx, "trufflehog", "filesystem", "--json", repoPath)
+	cmd := exec.CommandContext(ctx, opts.Tool("trufflehog"), "filesystem", "--json", repoPath)
 	output, err := cmd.Output()
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() == 1 {

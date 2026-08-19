@@ -73,7 +73,7 @@ func extractCallGraph(ctx context.Context, repoPath string, opts RunOptions) ([]
 	}
 	args = append(args, repoPath)
 
-	cmd := exec.CommandContext(ctx, "semgrep", args...)
+	cmd := exec.CommandContext(ctx, opts.Tool("semgrep"), args...)
 	output, err := cmd.Output()
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {

@@ -29,7 +29,7 @@ func (a *CheckovAdapter) IsApplicable(check *schema.TinkitCheck) bool {
 }
 
 func (a *CheckovAdapter) Run(ctx context.Context, repoPath string, opts RunOptions) (*CategoryResult, error) {
-	cmd := exec.CommandContext(ctx, "checkov", "-d", repoPath, "--output", "json", "--quiet")
+	cmd := exec.CommandContext(ctx, opts.Tool("checkov"), "-d", repoPath, "--output", "json", "--quiet")
 	output, err := cmd.Output()
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {

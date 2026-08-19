@@ -48,14 +48,33 @@ Never runs automatically. Forces a fresh tinkit check afterward.`,
 				continue
 			}
 
-			if entry.BinaryVersion == tool.LatestVersion {
-				fmt.Printf("%s %s — already up to date\n", tool.Name, tool.LatestVersion)
+			if !tool.Downloadable() {
+				fmt.Printf("%s — installed externally, skipping (%s)\n", tool.Name, tool.ExternalInstall)
 				continue
 			}
 
-			fmt.Printf("Updating %s %s → %s...", tool.Name, entry.BinaryVersion, tool.LatestVersion)
+			// Ask upstream what the newest stable release is. Comparing against
+			// the catalog constant compiled into this binary -- what this used
+			// to do -- meant --upgrade could never discover a newer version and
+			// only ever re-pinned the lockfile to the build's own constant.
+			latest, err := tools.LatestReleaseVersion(tool)
+			if err != nil {
+				fmt.Printf("%s — could not check for updates: %v\n", tool.Name, err)
+				continue
+			}
 
-			if err := tools.DownloadTool(tool, platform, toolsDir); err != nil {
+			if entry.BinaryVersion == latest {
+				fmt.Printf("%s %s — already up to date\n", tool.Name, latest)
+				continue
+			}
+
+			fmt.Printf("Updating %s %s → %s...", tool.Name, entry.BinaryVersion, latest)
+
+			// Fetch the newly discovered version, not the pinned one.
+			pinned := tool
+			pinned.LatestVersion = latest
+
+			if err := tools.DownloadTool(pinned, platform, toolsDir); err != nil {
 				fmt.Printf(" FAILED: %v\n", err)
 				continue
 			}
@@ -63,7 +82,7 @@ Never runs automatically. Forces a fresh tinkit check afterward.`,
 			fmt.Println(" OK")
 
 			lock.Tools[name] = config.ToolEntry{
-				BinaryVersion:  tool.LatestVersion,
+				BinaryVersion:  latest,
 				DatasetVersion: entry.DatasetVersion,
 				Enabled:        entry.Enabled,
 				Grammars:       entry.Grammars,
