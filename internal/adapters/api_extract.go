@@ -53,13 +53,46 @@ func (a *APIExtractAdapter) Run(ctx context.Context, repoPath string, opts RunOp
 }
 
 var (
-	fastapiRouteRe = regexp.MustCompile(`@app\.(get|post|put|delete|patch)\(\s*["']([^"']+)["']`)
-	flaskRouteRe   = regexp.MustCompile(`@app\.route\(\s*["']([^"']+)["'].*methods\s*=\s*\[["'](\w+)["']\]`)
+	// Decorator-style routes in Python. Matching any decorated object rather
+	// than "app" specifically is what catches FastAPI's idiomatic APIRouter
+	// pattern (@router.post(...)) -- the project's own fixture-python-fastapi
+	// uses it, and every one of its endpoints was previously missed.
+	fastapiRouteRe = regexp.MustCompile(`@\w+\.(get|post|put|delete|patch)\(\s*["']([^"']+)["']`)
+	flaskRouteRe   = regexp.MustCompile(`@\w+\.route\(\s*["']([^"']+)["'].*methods\s*=\s*\[["'](\w+)["']\]`)
 	djangoUrlRe    = regexp.MustCompile(`path\(\s*["']([^"']+)["']`)
-	expressRouteRe = regexp.MustCompile(`\bapp\.(get|post|put|delete|patch)\(\s*["']([^"']+)["']`)
+	expressRouteRe = regexp.MustCompile(`\b(?:app|router)\.(get|post|put|delete|patch)\(\s*["']([^"']+)["']`)
 	springMappingRe = regexp.MustCompile(`@(Get|Post|Put|Delete|Patch|Request)Mapping\(\s*["']([^"']+)["']`)
 	railsRouteRe   = regexp.MustCompile(`^\s+(get|post|put|delete|patch)\s+["']([^"']+)["']`)
 )
+
+// routeExtractorsFor returns the patterns that apply to a given source file.
+//
+// Every pattern used to be run against every file. A Python decorator like
+// @app.post("/auth/login") matches both the FastAPI and the Express pattern,
+// so each such route was counted twice -- inflating total_endpoints and
+// duplicating entries inside the shards.
+func routeExtractorsFor(ext string) []string {
+	switch ext {
+	case ".py":
+		return []string{"fastapi", "flask", "django"}
+	case ".js", ".ts":
+		return []string{"express"}
+	case ".java":
+		return []string{"spring"}
+	case ".rb":
+		return []string{"rails"}
+	}
+	return nil
+}
+
+func appliesTo(kinds []string, kind string) bool {
+	for _, k := range kinds {
+		if k == kind {
+			return true
+		}
+	}
+	return false
+}
 
 func extractEndpoints(repoPath string) ([]schema.Endpoint, error) {
 	var endpoints []schema.Endpoint
@@ -97,6 +130,15 @@ func extractEndpointsFromFile(repoPath, path string) ([]schema.Endpoint, error) 
 	defer f.Close()
 
 	relPath, _ := filepath.Rel(repoPath, path)
+	// Paths in the output are compared and grouped across platforms, so they
+	// are normalized to forward slashes rather than the host separator.
+	relPath = filepath.ToSlash(relPath)
+
+	kinds := routeExtractorsFor(strings.ToLower(filepath.Ext(path)))
+	if len(kinds) == 0 {
+		return nil, nil
+	}
+
 	var endpoints []schema.Endpoint
 	var currentHandler string
 
@@ -106,7 +148,7 @@ func extractEndpointsFromFile(repoPath, path string) ([]schema.Endpoint, error) 
 		lineNum++
 		line := scanner.Text()
 
-		if m := fastapiRouteRe.FindStringSubmatch(line); m != nil {
+		if m := fastapiRouteRe.FindStringSubmatch(line); appliesTo(kinds, "fastapi") && m != nil {
 			endpoints = append(endpoints, schema.Endpoint{
 				Method:  strings.ToUpper(m[1]),
 				Path:    m[2],
@@ -115,7 +157,7 @@ func extractEndpointsFromFile(repoPath, path string) ([]schema.Endpoint, error) 
 			})
 		}
 
-		if m := flaskRouteRe.FindStringSubmatch(line); m != nil {
+		if m := flaskRouteRe.FindStringSubmatch(line); appliesTo(kinds, "flask") && m != nil {
 			endpoints = append(endpoints, schema.Endpoint{
 				Method:  strings.ToUpper(m[2]),
 				Path:    m[1],
@@ -124,7 +166,7 @@ func extractEndpointsFromFile(repoPath, path string) ([]schema.Endpoint, error) 
 			})
 		}
 
-		if m := expressRouteRe.FindStringSubmatch(line); m != nil {
+		if m := expressRouteRe.FindStringSubmatch(line); appliesTo(kinds, "express") && m != nil {
 			endpoints = append(endpoints, schema.Endpoint{
 				Method:  strings.ToUpper(m[1]),
 				Path:    m[2],
@@ -133,7 +175,7 @@ func extractEndpointsFromFile(repoPath, path string) ([]schema.Endpoint, error) 
 			})
 		}
 
-		if m := springMappingRe.FindStringSubmatch(line); m != nil {
+		if m := springMappingRe.FindStringSubmatch(line); appliesTo(kinds, "spring") && m != nil {
 			endpoints = append(endpoints, schema.Endpoint{
 				Method:  strings.ToUpper(m[1]),
 				Path:    m[2],
@@ -142,7 +184,7 @@ func extractEndpointsFromFile(repoPath, path string) ([]schema.Endpoint, error) 
 			})
 		}
 
-		if m := railsRouteRe.FindStringSubmatch(line); m != nil {
+		if m := railsRouteRe.FindStringSubmatch(line); appliesTo(kinds, "rails") && m != nil {
 			endpoints = append(endpoints, schema.Endpoint{
 				Method:  strings.ToUpper(m[1]),
 				Path:    m[2],
@@ -151,7 +193,7 @@ func extractEndpointsFromFile(repoPath, path string) ([]schema.Endpoint, error) 
 			})
 		}
 
-		if m := djangoUrlRe.FindStringSubmatch(line); m != nil {
+		if m := djangoUrlRe.FindStringSubmatch(line); appliesTo(kinds, "django") && m != nil {
 			endpoints = append(endpoints, schema.Endpoint{
 				Method: "ANY",
 				Path:   m[1],
