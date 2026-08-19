@@ -16,7 +16,7 @@ var checkCmd = &cobra.Command{
 	Long: `Fast probe (target: seconds). Detects languages, frameworks, ORMs, IaC usage.
 Produces the applicability table and a size/cost estimate. Writes tinkit.check.json.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		cfg, err := config.LoadConfig(cfgFile)
+		cfg, err := config.LoadConfig(resolveConfigPath())
 		if err != nil {
 			return fmt.Errorf("loading config: %w", err)
 		}

@@ -22,7 +22,7 @@ var scanCmd = &cobra.Command{
 and tinkit.lock. Executes all applicable stages. Writes tinkit.json, tinkit.md,
 and archives a copy to .tinkit/runs/.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		cfg, err := config.LoadConfig(cfgFile)
+		cfg, err := config.LoadConfig(resolveConfigPath())
 		if err != nil {
 			return fmt.Errorf("loading config: %w", err)
 		}

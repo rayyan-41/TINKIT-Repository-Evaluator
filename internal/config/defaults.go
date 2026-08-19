@@ -37,8 +37,23 @@ var ValidStagesKeys = []string{
 	"security", "secrets", "sca", "platforms", "db", "api", "call_graph",
 }
 
+var ValidCodeQLKeys = []string{"enabled"}
+
+var ValidConcurrencyKeys = []string{"max_parallel_stages"}
+
+var ValidTimeoutsKeys = []string{"per_stage_seconds"}
+
+var ValidIncrementalKeys = []string{"enabled"}
+
+var ValidCustomDetectorKeys = []string{
+	"name", "category", "grep_pattern", "match_type",
+}
+
 var ValidModeValues = []string{"auto", "fast", "complete"}
 
 var ValidIncrementalValues = []string{"auto", "true", "false"}
 
-var ValidConcurrencyValues = []string{"auto"}
+// §12 permits "auto" or an explicit integer.
+var ValidConcurrencyValues = []string{"auto", "<positive integer>"}
+
+var ValidMatchTypeValues = []string{"filename_stem", "route_prefix", "directory_prefix"}

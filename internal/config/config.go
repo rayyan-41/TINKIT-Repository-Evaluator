@@ -68,12 +68,21 @@ func LoadConfig(path string) (*TinkitConfig, error) {
 }
 
 func ParseConfig(data []byte) (*TinkitConfig, error) {
-	cfg := DefaultConfig()
-	if err := yaml.Unmarshal(data, cfg); err != nil {
-		return nil, fmt.Errorf("parsing config: %w", err)
+	// Key validation runs against the raw document, before decoding: an unknown
+	// key is invisible to yaml.Unmarshal, which simply drops it. Design doc §12
+	// requires this be a hard failure, not a silent one, so that a config typo
+	// can never produce a scan that quietly ignored half its settings.
+	lines, err := validateKeys(data)
+	if err != nil {
+		return nil, err
 	}
 
-	if err := validateConfig(cfg); err != nil {
+	cfg := DefaultConfig()
+	if err := yaml.Unmarshal(data, cfg); err != nil {
+		return nil, &ConfigError{Message: fmt.Sprintf("could not parse YAML: %v", err)}
+	}
+
+	if err := validateConfig(cfg, lines); err != nil {
 		return nil, err
 	}
 
