@@ -84,12 +84,18 @@ func RunScan(repoPath string, check *schema.TinkitCheck, lock *config.TinkitLock
 		return nil, fmt.Errorf("creating latest dir: %w", err)
 	}
 
-	manifest, err := buildManifest(check, cfg, results, lock, runNumber)
+	// §6.4/§7.4: the grouping strategy is selected once per run, from the
+	// structural classification `check` produced, and the same result feeds the
+	// manifest, the JSON shards, and the Markdown projection. Recomputing it per
+	// writer risks the three disagreeing.
+	grouped := groupAPIResults(results, check)
+
+	manifest, err := buildManifest(check, cfg, results, lock, runNumber, grouped)
 	if err != nil {
 		return nil, fmt.Errorf("building manifest: %w", err)
 	}
 
-	if err := writeCategoryShards(latestDir, results, check); err != nil {
+	if err := writeCategoryShards(latestDir, results, grouped); err != nil {
 		return nil, fmt.Errorf("writing shards: %w", err)
 	}
 
@@ -97,7 +103,7 @@ func RunScan(repoPath string, check *schema.TinkitCheck, lock *config.TinkitLock
 		return nil, fmt.Errorf("writing manifest: %w", err)
 	}
 
-	if err := writeMarkdownProjections(absPath, latestDir, results, manifest); err != nil {
+	if err := writeMarkdownProjections(absPath, latestDir, results, manifest, grouped); err != nil {
 		return nil, fmt.Errorf("writing markdown: %w", err)
 	}
 
@@ -118,6 +124,16 @@ func RunScan(repoPath string, check *schema.TinkitCheck, lock *config.TinkitLock
 	}, nil
 }
 
+// groupAPIResults runs the §6.4 strategy-selection chain over the API
+// category, if one was produced. Returns nil when there is no API result.
+func groupAPIResults(results map[string]*adapters.CategoryResult, check *schema.TinkitCheck) *GroupedResult {
+	apiResult, ok := results["api"]
+	if !ok || apiResult == nil {
+		return nil
+	}
+	return SelectAPIGrouping(apiResult.Endpoints, check.CodeOrganization)
+}
+
 type ScanStageError struct {
 	Category string
 	Reason   string
@@ -127,7 +143,7 @@ func (e *ScanStageError) Error() string {
 	return fmt.Sprintf("stage %s failed: %s", e.Category, e.Reason)
 }
 
-func buildManifest(check *schema.TinkitCheck, cfg *config.TinkitConfig, results map[string]*adapters.CategoryResult, lock *config.TinkitLock, runNumber int) (*schema.TinkitManifest, error) {
+func buildManifest(check *schema.TinkitCheck, cfg *config.TinkitConfig, results map[string]*adapters.CategoryResult, lock *config.TinkitLock, runNumber int, grouped *GroupedResult) (*schema.TinkitManifest, error) {
 	categories := make(map[string]schema.CategoryInfo)
 
 	for cat, result := range results {
@@ -191,7 +207,7 @@ func countTables(schemas []schema.TableSchema) int {
 	return count
 }
 
-func writeCategoryShards(latestDir string, results map[string]*adapters.CategoryResult, check *schema.TinkitCheck) error {
+func writeCategoryShards(latestDir string, results map[string]*adapters.CategoryResult, grouped *GroupedResult) error {
 	for cat, result := range results {
 		switch cat {
 		case "security", "secrets":
@@ -269,7 +285,9 @@ func writeCategoryShards(latestDir string, results map[string]*adapters.Category
 			}
 
 		case "api":
-			grouped := GroupEndpoints(result.Endpoints, schema.GroupByRoutePrefix)
+			if grouped == nil {
+				continue
+			}
 			if err := output.WriteAPIShards(latestDir, grouped.Index, grouped.Shards); err != nil {
 				return err
 			}
@@ -279,7 +297,7 @@ func writeCategoryShards(latestDir string, results map[string]*adapters.Category
 	return nil
 }
 
-func writeMarkdownProjections(repoPath, latestDir string, results map[string]*adapters.CategoryResult, manifest *schema.TinkitManifest) error {
+func writeMarkdownProjections(repoPath, latestDir string, results map[string]*adapters.CategoryResult, manifest *schema.TinkitManifest, grouped *GroupedResult) error {
 	manifestMd := output.RenderManifestMarkdown(manifest)
 	if err := os.WriteFile(filepath.Join(repoPath, "tinkit.md"), []byte(manifestMd), 0644); err != nil {
 		return err
@@ -356,7 +374,9 @@ func writeMarkdownProjections(repoPath, latestDir string, results map[string]*ad
 			}
 
 		case "api":
-			grouped := GroupEndpoints(result.Endpoints, schema.GroupByRoutePrefix)
+			if grouped == nil {
+				continue
+			}
 			apiDir := filepath.Join(latestDir, "api")
 			os.MkdirAll(filepath.Join(apiDir, "shards"), 0755)
 

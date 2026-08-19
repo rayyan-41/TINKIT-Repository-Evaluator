@@ -106,7 +106,7 @@ func TestBuildManifest(t *testing.T) {
 		},
 	}
 
-	manifest, err := buildManifest(check, cfg, results, nil, 7)
+	manifest, err := buildManifest(check, cfg, results, nil, 7, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

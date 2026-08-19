@@ -36,7 +36,7 @@ func groupByRoutePrefix(endpoints []schema.Endpoint) *GroupedResult {
 		groups[prefix] = append(groups[prefix], ep)
 	}
 
-	return buildGroupedResult("route_prefix", "high", endpoints, groups)
+	return buildGroupedResult("route_prefix", "", endpoints, groups)
 }
 
 func extractRoutePrefix(path string) string {
@@ -51,16 +51,10 @@ func extractRoutePrefix(path string) string {
 func groupByDirectoryPrefix(endpoints []schema.Endpoint) *GroupedResult {
 	groups := make(map[string][]schema.Endpoint)
 	for _, ep := range endpoints {
-		dir := filepath.Dir(ep.File)
-		parts := strings.Split(dir, string(filepath.Separator))
-		group := "other"
-		if len(parts) > 0 && parts[0] != "." {
-			group = parts[0]
-		}
-		groups[group] = append(groups[group], ep)
+		groups[topLevelDir(ep.File)] = append(groups[topLevelDir(ep.File)], ep)
 	}
 
-	return buildGroupedResult("directory_prefix", "medium", endpoints, groups)
+	return buildGroupedResult("directory_prefix", "", endpoints, groups)
 }
 
 func groupByFilenameStem(endpoints []schema.Endpoint) *GroupedResult {
@@ -73,7 +67,7 @@ func groupByFilenameStem(endpoints []schema.Endpoint) *GroupedResult {
 		groups[stem] = append(groups[stem], ep)
 	}
 
-	return buildGroupedResult("filename_stem_cluster", "medium", endpoints, groups)
+	return buildGroupedResult("filename_stem_cluster", "", endpoints, groups)
 }
 
 func groupBySizePagination(endpoints []schema.Endpoint) *GroupedResult {
@@ -84,9 +78,12 @@ func groupBySizePagination(endpoints []schema.Endpoint) *GroupedResult {
 		groups[name] = append(groups[name], ep)
 	}
 
-	return buildGroupedResult("size_pagination", "high", endpoints, groups)
+	return buildGroupedResult("size_pagination", string(schema.ConfidenceLow), endpoints, groups)
 }
 
+// buildGroupedResult assembles the index and shard files for one grouping
+// attempt. A non-empty confidence forces that value; otherwise it is derived
+// from how evenly the strategy partitioned the category (see scoreGrouping).
 func buildGroupedResult(groupedBy, confidence string, allEndpoints []schema.Endpoint, groups map[string][]schema.Endpoint) *GroupedResult {
 	shardNames := make([]string, 0, len(groups))
 	for name := range groups {
@@ -118,6 +115,14 @@ func buildGroupedResult(groupedBy, confidence string, allEndpoints []schema.Endp
 	sort.Slice(indexShards, func(i, j int) bool {
 		return indexShards[i].Name < indexShards[j].Name
 	})
+
+	if confidence == "" {
+		sizes := make([]int, 0, len(indexShards))
+		for _, s := range indexShards {
+			sizes = append(sizes, s.Count)
+		}
+		confidence = string(scoreGrouping(sizes, len(allEndpoints)))
+	}
 
 	return &GroupedResult{
 		Index: &schema.APIIndex{
@@ -163,15 +168,24 @@ func GroupFindings(findings []schema.Finding, strategy schema.GroupingStrategy) 
 func groupFindingsByDirectory(findings []schema.Finding) map[string][]schema.Finding {
 	groups := make(map[string][]schema.Finding)
 	for _, f := range findings {
-		dir := filepath.Dir(f.File)
-		parts := strings.Split(dir, string(filepath.Separator))
-		group := "other"
-		if len(parts) > 0 && parts[0] != "." {
-			group = parts[0]
-		}
-		groups[group] = append(groups[group], f)
+		groups[topLevelDir(f.File)] = append(groups[topLevelDir(f.File)], f)
 	}
 	return groups
+}
+
+// topLevelDir returns the first path segment of a file's directory, normalized
+// so that backslash-separated paths captured on Windows group identically to
+// forward-slash paths captured on Linux.
+func topLevelDir(file string) string {
+	dir := filepath.ToSlash(filepath.Dir(file))
+	if dir == "." || dir == "" || dir == "/" {
+		return "other"
+	}
+	parts := strings.Split(strings.TrimPrefix(dir, "/"), "/")
+	if len(parts) == 0 || parts[0] == "" {
+		return "other"
+	}
+	return parts[0]
 }
 
 func groupFindingsByStem(findings []schema.Finding) map[string][]schema.Finding {
