@@ -30,7 +30,9 @@ type SignalEvaluator struct {
 	files   []indexedFile
 	dirs    map[string]bool
 	exts    map[string]bool
-	bases   map[string]bool
+	// bases maps a filename to the first repo-relative path it was seen at, so
+	// a signal can report where the file actually is.
+	bases map[string]string
 
 	// contentHits records, per pattern, whether a prescan found it. A pattern
 	// absent from the map has not been prescanned and is evaluated on demand.
@@ -66,7 +68,7 @@ func (e *SignalEvaluator) index() {
 	e.indexed = true
 	e.dirs = map[string]bool{}
 	e.exts = map[string]bool{}
-	e.bases = map[string]bool{}
+	e.bases = map[string]string{}
 
 	filepath.Walk(e.repoPath, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
@@ -96,7 +98,9 @@ func (e *SignalEvaluator) index() {
 		}
 
 		e.files = append(e.files, indexedFile{rel: rel, path: path, text: isTextFile(path)})
-		e.bases[info.Name()] = true
+		if _, seen := e.bases[info.Name()]; !seen {
+			e.bases[info.Name()] = rel
+		}
 		if ext := filepath.Ext(path); ext != "" {
 			e.exts[ext] = true
 		}
@@ -235,22 +239,34 @@ func (e *SignalEvaluator) evaluateFileContent(pattern string, asRegex bool) (boo
 }
 
 func (e *SignalEvaluator) evaluateFileExists(pattern string) (bool, string, error) {
-	matches, err := filepath.Glob(filepath.Join(e.repoPath, pattern))
-	if err == nil && len(matches) > 0 {
-		return true, "file found: " + pattern, nil
+	return e.locate(pattern, "file found: ")
+}
+
+// evaluateManifestExists finds a dependency manifest anywhere in the tree.
+//
+// It used to stat repoPath/pattern and nothing else, so a manifest one
+// directory down was invisible: a repo with app/package.json reported "no
+// manifest files found" and skipped the dependencies stage entirely. Any
+// layout that is not a single package at the root -- a monorepo, a frontend
+// beside a backend, a python package under src/ -- lost the category.
+func (e *SignalEvaluator) evaluateManifestExists(pattern string) (bool, string, error) {
+	return e.locate(pattern, "manifest found: ")
+}
+
+// locate reports whether a file with the given name or glob exists, naming
+// where it was found.
+func (e *SignalEvaluator) locate(pattern, prefix string) (bool, string, error) {
+	// The root is checked first: it is the common case and needs no index.
+	if matches, err := filepath.Glob(filepath.Join(e.repoPath, pattern)); err == nil && len(matches) > 0 {
+		return true, prefix + pattern, nil
 	}
 
 	e.index()
-	if e.bases[pattern] {
-		return true, "file found: " + pattern, nil
-	}
-	return false, "", nil
-}
-
-func (e *SignalEvaluator) evaluateManifestExists(pattern string) (bool, string, error) {
-	path := filepath.Join(e.repoPath, pattern)
-	if _, err := os.Stat(path); err == nil {
-		return true, "manifest found: " + pattern, nil
+	if where, ok := e.bases[pattern]; ok {
+		if where != pattern {
+			return true, prefix + where, nil
+		}
+		return true, prefix + pattern, nil
 	}
 	return false, "", nil
 }
