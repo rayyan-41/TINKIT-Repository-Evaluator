@@ -29,8 +29,8 @@ func (a *CallGraphAdapter) IsApplicable(check *schema.TinkitCheck) bool {
 }
 
 func (a *CallGraphAdapter) Run(ctx context.Context, repoPath string, opts RunOptions) (*CategoryResult, error) {
-	if _, installed := opts.Lookup("semgrep"); !installed {
-		return ToolNotInstalled("call_graph", "semgrep", tools.InstallHint("semgrep")), nil
+	if _, _, installed := lookupSemgrepEngine(opts); !installed {
+		return ToolNotInstalled("call_graph", "opengrep", tools.InstallHint("opengrep")), nil
 	}
 
 	edges, entryPoints, err := extractCallGraph(ctx, repoPath, opts)
@@ -72,13 +72,8 @@ type semgrepCallResult struct {
 }
 
 func extractCallGraph(ctx context.Context, repoPath string, opts RunOptions) ([]schema.CallEdge, []string, error) {
-	args := []string{"scan", "--json", "--config", "auto", "--quiet", "--metrics=off"}
-	for _, excl := range opts.ExcludePatterns {
-		args = append(args, "--exclude", excl)
-	}
-	args = append(args, repoPath)
-
-	cmd := exec.CommandContext(ctx, opts.Tool("semgrep"), args...)
+	bin, _, _ := lookupSemgrepEngine(opts)
+	cmd := exec.CommandContext(ctx, bin, semgrepScanArgs(repoPath, opts, opts.SecurityRules)...)
 	output, err := cmd.Output()
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {

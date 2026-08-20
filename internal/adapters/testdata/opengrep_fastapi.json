@@ -1,0 +1,62 @@
+{
+  "version": "1.27.1",
+  "results": [
+    {
+      "check_id": "dockerfile.security.missing-user.missing-user",
+      "path": "D:\\Code Repositories\\_Github-Repository\\TINKIT-Repository-Evaluator\\fixtures\\fixture-python-fastapi\\Dockerfile",
+      "start": {
+        "line": 6,
+        "col": 1
+      },
+      "end": {
+        "line": 6,
+        "col": 49
+      },
+      "extra": {
+        "message": "By not specifying a USER, a program in the container may run as 'root'. This is a security hazard. If an attacker can control a process running as root, they may have control over the container. Ensure that the last USER in a Dockerfile is a USER other than 'root'.",
+        "severity": "ERROR",
+        "metadata": {
+          "cwe": [
+            "CWE-250: Execution with Unnecessary Privileges"
+          ],
+          "category": "security"
+        },
+        "engine_kind": "OSS"
+      }
+    },
+    {
+      "check_id": "python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text",
+      "path": "D:\\Code Repositories\\_Github-Repository\\TINKIT-Repository-Evaluator\\fixtures\\fixture-python-fastapi\\auth\\routes.py",
+      "start": {
+        "line": 10,
+        "col": 13
+      },
+      "end": {
+        "line": 10,
+        "col": 106
+      },
+      "extra": {
+        "message": "sqlalchemy.text passes the constructed SQL statement to the database mostly unchanged. This means that the usual SQL injection protections are not applied and this function is vulnerable to SQL injection if user input can reach here. Use normal SQLAlchemy operators (such as `or_()`, `and_()`, etc.) to construct SQL.",
+        "severity": "ERROR",
+        "metadata": {
+          "cwe": [
+            "CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"
+          ],
+          "category": "security"
+        },
+        "engine_kind": "OSS"
+      }
+    }
+  ],
+  "errors": [],
+  "paths": {
+    "scanned": [
+      "D:\\Code Repositories\\_Github-Repository\\TINKIT-Repository-Evaluator\\fixtures\\fixture-python-fastapi\\auth\\models.py",
+      "D:\\Code Repositories\\_Github-Repository\\TINKIT-Repository-Evaluator\\fixtures\\fixture-python-fastapi\\auth\\routes.py",
+      "D:\\Code Repositories\\_Github-Repository\\TINKIT-Repository-Evaluator\\fixtures\\fixture-python-fastapi\\Dockerfile",
+      "D:\\Code Repositories\\_Github-Repository\\TINKIT-Repository-Evaluator\\fixtures\\fixture-python-fastapi\\main.py",
+      "D:\\Code Repositories\\_Github-Repository\\TINKIT-Repository-Evaluator\\fixtures\\fixture-python-fastapi\\payments\\routes.py",
+      "D:\\Code Repositories\\_Github-Repository\\TINKIT-Repository-Evaluator\\fixtures\\fixture-python-fastapi\\requirements.txt"
+    ]
+  }
+}

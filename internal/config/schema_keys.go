@@ -24,6 +24,7 @@ var configKeySpec = &keySpec{
 	valid: ValidTopLevelKeys,
 	children: map[string]*keySpec{
 		"stages":      {valid: ValidStagesKeys},
+		"security":    {valid: ValidSecurityKeys},
 		"codeql":      {valid: ValidCodeQLKeys},
 		"concurrency": {valid: ValidConcurrencyKeys},
 		"timeouts":    {valid: ValidTimeoutsKeys},

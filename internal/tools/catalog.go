@@ -195,15 +195,47 @@ var ToolCatalog = map[string]ToolInfo{
 		ExternalInstall: "Download joern-cli from https://github.com/joernio/joern/releases and put the joern launcher on PATH.",
 	},
 
+	// opengrep is the SAST and call-graph engine Tinkit installs. It is the
+	// maintained open-source fork of Semgrep's OSS engine and takes the same
+	// command line and emits the same JSON, so the adapters are unchanged.
+	//
+	// Semgrep itself stays in the catalog as an alternate, but it cannot be the
+	// default: it publishes zero release binaries (verified against the
+	// releases API) and does not run on Windows at all -- it requires WSL. Two
+	// of Tinkit's eight categories depended on a tool a Windows user could not
+	// install and a Linux user could only get through pip, which is exactly the
+	// dependency section 1 sets out to avoid. opengrep publishes a standalone
+	// executable for every platform Tinkit targets.
+	"opengrep": {
+		Name:          "opengrep",
+		Description:   "Static analysis (SAST) and call-graph extraction",
+		Repo:          "opengrep/opengrep",
+		TagTemplate:   "v{version}",
+		LatestVersion: "1.27.1",
+		BinaryName:    "opengrep",
+		License:       "LGPL-2.1",
+		// The release publishes sigstore .cert/.sig pairs rather than a
+		// checksum file, so there is no checksum asset to verify against.
+		Assets: map[string]Asset{
+			"linux/amd64":   {File: "opengrep_manylinux_x86", Archive: ArchiveNone},
+			"linux/arm64":   {File: "opengrep_manylinux_aarch64", Archive: ArchiveNone},
+			"darwin/amd64":  {File: "opengrep_osx_x86", Archive: ArchiveNone},
+			"darwin/arm64":  {File: "opengrep_osx_arm64", Archive: ArchiveNone},
+			"windows/amd64": {File: "opengrep_windows_x86.exe", Archive: ArchiveNone},
+		},
+	},
+
 	"semgrep": {
 		Name:          "semgrep",
-		Description:   "Static analysis (SAST)",
+		Description:   "Static analysis (SAST), alternate to opengrep",
 		LatestVersion: "1.173.0",
 		BinaryName:    "semgrep",
 		License:       "LGPL-2.1",
 		// Verified against the releases API: semgrep publishes zero release
-		// assets. It is distributed through pip, Homebrew and Docker only.
-		ExternalInstall: "Install with `pip install semgrep` (or `brew install semgrep`, or run semgrep/semgrep via Docker).",
+		// assets. It is distributed through pip, Homebrew and Docker only, and
+		// has no native Windows build. Used only if the user has installed it
+		// and opengrep is absent.
+		ExternalInstall: "Optional. opengrep is installed instead; to use semgrep, `pip install semgrep` (macOS/Linux only).",
 	},
 
 	"repomix": {

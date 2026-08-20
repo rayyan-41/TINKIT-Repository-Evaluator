@@ -28,6 +28,9 @@ type RunOptions struct {
 	// StageTimeout is the budget for one stage, from timeouts.per_stage_seconds.
 	// Zero means no limit.
 	StageTimeout time.Duration
+	// SecurityRules is the --config value for the SAST engine. Empty means
+	// DefaultSecurityRules.
+	SecurityRules string
 }
 
 // Tool resolves the executable to invoke for a tool name.

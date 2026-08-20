@@ -11,6 +11,7 @@ type TinkitConfig struct {
 	Mode            string            `yaml:"mode"`
 	Exclude         []string          `yaml:"exclude"`
 	Stages          StagesConfig      `yaml:"stages"`
+	Security        SecurityConfig    `yaml:"security"`
 	CodeQL          CodeQLConfig      `yaml:"codeql"`
 	Concurrency     ConcurrencyConfig `yaml:"concurrency"`
 	Timeouts        TimeoutsConfig    `yaml:"timeouts"`
@@ -26,6 +27,15 @@ type StagesConfig struct {
 	DB        bool `yaml:"db"`
 	API       bool `yaml:"api"`
 	CallGraph bool `yaml:"call_graph"`
+}
+
+// SecurityConfig controls the SAST engine's ruleset.
+type SecurityConfig struct {
+	// Rules is passed to the engine's --config. "auto" resolves the community
+	// ruleset over the network at scan time, which is convenient but not
+	// pinned; a repo that needs reproducible security output points this at a
+	// checked-in rules directory or a pinned git ref.
+	Rules string `yaml:"rules"`
 }
 
 type CodeQLConfig struct {

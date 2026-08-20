@@ -49,6 +49,7 @@ func RunScan(repoPath string, check *schema.TinkitCheck, lock *config.TinkitLock
 	opts := adapters.RunOptions{
 		ExcludePatterns: pathfilter.EffectiveExcludes(cfg.Exclude),
 		StageTimeout:    time.Duration(cfg.Timeouts.PerStageSeconds) * time.Second,
+		SecurityRules:   cfg.Security.Rules,
 		BinDir:          tools.GetBinDir(absPath),
 	}
 

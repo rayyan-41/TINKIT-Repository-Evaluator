@@ -13,6 +13,9 @@ func DefaultConfig() *TinkitConfig {
 			API:       true,
 			CallGraph: true,
 		},
+		Security: SecurityConfig{
+			Rules: "auto",
+		},
 		CodeQL: CodeQLConfig{
 			Enabled: false,
 		},
@@ -29,9 +32,11 @@ func DefaultConfig() *TinkitConfig {
 }
 
 var ValidTopLevelKeys = []string{
-	"mode", "exclude", "stages", "codeql", "concurrency",
+	"mode", "exclude", "stages", "security", "codeql", "concurrency",
 	"timeouts", "incremental", "custom_detectors",
 }
+
+var ValidSecurityKeys = []string{"rules"}
 
 var ValidStagesKeys = []string{
 	"security", "secrets", "sca", "platforms", "db", "api", "call_graph",
