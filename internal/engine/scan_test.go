@@ -32,13 +32,13 @@ func TestRunScan_GitHistoryOnly(t *testing.T) {
 			Branch:    "main",
 		},
 		Applicability: map[string]schema.ApplicabilityEntry{
-			"security":   {Status: schema.StatusNotApplicable},
-			"secrets":    {Status: schema.StatusNotApplicable},
-			"sca":        {Status: schema.StatusNotApplicable},
-			"platforms":  {Status: schema.StatusNotApplicable},
-			"db":         {Status: schema.StatusNotApplicable},
-			"api":        {Status: schema.StatusNotApplicable},
-			"call_graph": {Status: schema.StatusNotApplicable},
+			"security":   {Status: schema.ApplicableNo},
+			"secrets":    {Status: schema.ApplicableNo},
+			"sca":        {Status: schema.ApplicableNo},
+			"platforms":  {Status: schema.ApplicableNo},
+			"db":         {Status: schema.ApplicableNo},
+			"api":        {Status: schema.ApplicableNo},
+			"call_graph": {Status: schema.ApplicableNo},
 		},
 	}
 

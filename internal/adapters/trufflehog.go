@@ -26,7 +26,7 @@ func (a *TruffleHogAdapter) Category() string {
 
 func (a *TruffleHogAdapter) IsApplicable(check *schema.TinkitCheck) bool {
 	entry, ok := check.Applicability["secrets"]
-	return ok && entry.Status != schema.StatusNotApplicable
+	return ok && entry.Status.ShouldRun()
 }
 
 func (a *TruffleHogAdapter) Run(ctx context.Context, repoPath string, opts RunOptions) (*CategoryResult, error) {

@@ -106,7 +106,7 @@ type ToolVersion struct {
 }
 
 type ApplicabilityEntry struct {
-	Status Status   `json:"status"`
-	Tools  []string `json:"tools"`
-	Reason string   `json:"reason"`
+	Status Applicability `json:"status"`
+	Tools  []string      `json:"tools"`
+	Reason string        `json:"reason"`
 }

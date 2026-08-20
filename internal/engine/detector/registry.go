@@ -49,13 +49,13 @@ func BuildApplicability(results map[string]DetectionResult) map[string]schema.Ap
 		best := findBestDetector(results, cat)
 		if best != nil {
 			applicability[cat] = schema.ApplicabilityEntry{
-				Status: best.Status,
+				Status: applicabilityFor(best.Status),
 				Tools:  best.Tools,
 				Reason: best.Signals[0],
 			}
 		} else {
 			applicability[cat] = schema.ApplicabilityEntry{
-				Status: schema.StatusNotApplicable,
+				Status: schema.ApplicableNo,
 				Reason: "no applicable detector found",
 			}
 		}
@@ -74,4 +74,18 @@ func findBestDetector(results map[string]DetectionResult, category string) *Dete
 		break
 	}
 	return best
+}
+
+// applicabilityFor maps a detector's own verdict onto the applicability enum.
+// A detector that matched says the stage applies; one whose confidence was too
+// low to call either way says uncertain, which still runs the stage.
+func applicabilityFor(s schema.Status) schema.Applicability {
+	switch s {
+	case schema.StatusNotApplicable:
+		return schema.ApplicableNo
+	case schema.StatusSucceeded:
+		return schema.ApplicableYes
+	default:
+		return schema.ApplicableUncertain
+	}
 }

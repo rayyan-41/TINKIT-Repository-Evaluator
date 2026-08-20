@@ -1,8 +1,10 @@
 package adapters
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -27,7 +29,7 @@ func (a *OSVScannerAdapter) Category() string {
 
 func (a *OSVScannerAdapter) IsApplicable(check *schema.TinkitCheck) bool {
 	entry, ok := check.Applicability["sca"]
-	return ok && entry.Status != schema.StatusNotApplicable
+	return ok && entry.Status.ShouldRun()
 }
 
 // osvVulnerabilitiesFound is the exit code osv-scanner uses to report that the
@@ -45,19 +47,43 @@ func (a *OSVScannerAdapter) Run(ctx context.Context, repoPath string, opts RunOp
 		return ToolNotInstalled("dependencies", "osv-scanner", tools.InstallHint("osv-scanner")), nil
 	}
 
-	cmd := exec.CommandContext(ctx, bin, "scan", "source", "--format", "json", repoPath)
+	// -r is not the default. Without it osv-scanner v2 looks only at manifests
+	// sitting directly in the given directory, so any repo whose lockfiles live
+	// in subdirectories -- a python package under src/, a frontend under web/,
+	// anything resembling a monorepo -- reported "No package sources found".
+	// The project's own fixture passed only because its requirements.txt
+	// happens to sit at the root.
+	cmd := exec.CommandContext(ctx, bin, "scan", "source", "-r", "--format", "json", repoPath)
+	// stderr is captured unconditionally: osv-scanner reports "No package
+	// sources found" there while still exiting 0, so cmd.Output()'s
+	// ExitError-only stderr would never see it.
+	var stderrBuf bytes.Buffer
+	cmd.Stderr = &stderrBuf
 	output, err := cmd.Output()
+	stderr := strings.TrimSpace(stderrBuf.String())
+	noSources := strings.Contains(stderr, "No package sources found")
+
 	if err != nil {
-		exitErr, isExit := err.(*exec.ExitError)
-		if !isExit || exitErr.ExitCode() != osvVulnerabilitiesFound {
-			reason := err.Error()
-			if isExit && len(exitErr.Stderr) > 0 {
-				reason = reason + ": " + strings.TrimSpace(string(exitErr.Stderr))
-			}
+		var exitErr *exec.ExitError
+		isExit := errors.As(err, &exitErr)
+
+		switch {
+		case isExit && exitErr.ExitCode() == osvVulnerabilitiesFound:
+			// Vulnerabilities found: a result, not a failure.
+		case noSources:
+			// The scan ran and there was nothing to scan. Section 2.2 keeps
+			// that distinct from a tool error; failing here would abort the
+			// whole run over a repo that simply vendors no dependencies.
+			return &CategoryResult{
+				Category: "dependencies",
+				Status:   schema.StatusSucceededEmpty,
+				Reason:   "no dependency manifests or lockfiles found",
+			}, nil
+		default:
 			return &CategoryResult{
 				Category: "dependencies",
 				Status:   schema.StatusFailed,
-				Reason:   reason,
+				Reason:   commandFailureReason(err),
 			}, nil
 		}
 	}
@@ -72,13 +98,22 @@ func (a *OSVScannerAdapter) Run(ctx context.Context, repoPath string, opts RunOp
 	}
 
 	status := schema.StatusSucceededEmpty
-	if len(packages) > 0 {
+	reason := ""
+	switch {
+	case len(packages) > 0:
 		status = schema.StatusSucceeded
+	case noSources:
+		// "nothing to scan" and "scanned, nothing vulnerable" are different
+		// facts about a repository, and only one of them is reassuring.
+		reason = "no dependency manifests or lockfiles found"
+	default:
+		reason = "dependency manifests scanned, no known vulnerabilities"
 	}
 
 	return &CategoryResult{
 		Category: "dependencies",
 		Status:   status,
+		Reason:   reason,
 		Packages: packages,
 	}, nil
 }

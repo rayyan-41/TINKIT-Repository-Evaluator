@@ -28,7 +28,7 @@ func (a *ORMIntrospectAdapter) Category() string {
 
 func (a *ORMIntrospectAdapter) IsApplicable(check *schema.TinkitCheck) bool {
 	entry, ok := check.Applicability["db"]
-	return ok && entry.Status != schema.StatusNotApplicable
+	return ok && entry.Status.ShouldRun()
 }
 
 func (a *ORMIntrospectAdapter) Run(ctx context.Context, repoPath string, opts RunOptions) (*CategoryResult, error) {

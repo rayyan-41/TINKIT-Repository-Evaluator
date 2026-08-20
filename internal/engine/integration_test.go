@@ -37,22 +37,22 @@ func TestCheck_PythonFastAPI(t *testing.T) {
 		t.Error("expected Python detected")
 	}
 
-	if check.Applicability["security"].Status != schema.StatusSucceeded {
+	if check.Applicability["security"].Status != schema.ApplicableYes {
 		t.Error("expected security applicable")
 	}
-	if check.Applicability["secrets"].Status != schema.StatusSucceeded {
+	if check.Applicability["secrets"].Status != schema.ApplicableYes {
 		t.Error("expected secrets applicable")
 	}
-	if check.Applicability["sca"].Status != schema.StatusSucceeded {
+	if check.Applicability["sca"].Status != schema.ApplicableYes {
 		t.Error("expected sca applicable")
 	}
-	if check.Applicability["platforms"].Status != schema.StatusSucceeded {
+	if check.Applicability["platforms"].Status != schema.ApplicableYes {
 		t.Error("expected platforms applicable (Dockerfile)")
 	}
-	if check.Applicability["db"].Status != schema.StatusSucceeded {
+	if check.Applicability["db"].Status != schema.ApplicableYes {
 		t.Error("expected db applicable (SQLAlchemy)")
 	}
-	if check.Applicability["api"].Status != schema.StatusSucceeded {
+	if check.Applicability["api"].Status != schema.ApplicableYes {
 		t.Error("expected api applicable (FastAPI)")
 	}
 }
@@ -73,7 +73,7 @@ func TestCheck_NodeExpress(t *testing.T) {
 	requireFramework(t, check, "Express", "api")
 	requireFramework(t, check, "Prisma", "db")
 
-	if check.Applicability["api"].Status != schema.StatusSucceeded {
+	if check.Applicability["api"].Status != schema.ApplicableYes {
 		t.Errorf("expected api applicable with Express detected, got %s",
 			check.Applicability["api"].Status)
 	}
@@ -103,10 +103,10 @@ func TestCheck_GoPlain(t *testing.T) {
 		t.Error("expected Go detected")
 	}
 
-	if check.Applicability["api"].Status != schema.StatusNotApplicable {
+	if check.Applicability["api"].Status != schema.ApplicableNo {
 		t.Error("expected api not applicable (no framework)")
 	}
-	if check.Applicability["db"].Status != schema.StatusNotApplicable {
+	if check.Applicability["db"].Status != schema.ApplicableNo {
 		t.Error("expected db not applicable (no ORM)")
 	}
 }
@@ -120,13 +120,13 @@ func TestCheck_TerraformOnly(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if check.Applicability["platforms"].Status != schema.StatusSucceeded {
+	if check.Applicability["platforms"].Status != schema.ApplicableYes {
 		t.Error("expected platforms applicable (Terraform)")
 	}
-	if check.Applicability["api"].Status != schema.StatusNotApplicable {
+	if check.Applicability["api"].Status != schema.ApplicableNo {
 		t.Error("expected api not applicable (no app code)")
 	}
-	if check.Applicability["db"].Status != schema.StatusNotApplicable {
+	if check.Applicability["db"].Status != schema.ApplicableNo {
 		t.Error("expected db not applicable (no ORM)")
 	}
 }
@@ -171,10 +171,10 @@ func TestCheck_StrayManagePy(t *testing.T) {
 	requireNoFramework(t, check, "Django")
 
 	requireFramework(t, check, "FastAPI", "api")
-	if check.Applicability["api"].Status != schema.StatusSucceeded {
+	if check.Applicability["api"].Status != schema.ApplicableYes {
 		t.Error("expected api applicable (FastAPI detected)")
 	}
-	if check.Applicability["security"].Status != schema.StatusSucceeded {
+	if check.Applicability["security"].Status != schema.ApplicableYes {
 		t.Error("expected security applicable")
 	}
 }

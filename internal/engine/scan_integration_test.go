@@ -77,7 +77,7 @@ func scanRepo(t *testing.T, dir string) *ScanResult {
 		if name == "api" {
 			continue
 		}
-		entry.Status = schema.StatusNotApplicable
+		entry.Status = schema.ApplicableNo
 		check.Applicability[name] = entry
 	}
 

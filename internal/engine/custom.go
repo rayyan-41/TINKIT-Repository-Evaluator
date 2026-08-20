@@ -104,7 +104,7 @@ func BuildCustomApplicability(customResults []CustomDetectorResult) map[string]s
 	for _, r := range customResults {
 		if r.Matched {
 			applicability[r.Category] = schema.ApplicabilityEntry{
-				Status: schema.StatusSucceeded,
+				Status: schema.ApplicableYes,
 				Tools:  []string{r.Name},
 				Reason: "custom detector matched",
 			}

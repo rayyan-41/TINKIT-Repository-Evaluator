@@ -191,6 +191,21 @@ func buildManifest(check *schema.TinkitCheck, cfg *config.TinkitConfig, results 
 		categories[cat] = info
 	}
 
+	// A category that never ran still belongs in the manifest. Omitting it left
+	// a reader unable to distinguish "Tinkit does not cover this" from "this
+	// repo has no such surface" from "the stage is switched off" -- and an
+	// agent reading tinkit.json had no way to know the category exists at all.
+	// Section 2.2 wants those states distinguishable, not absent.
+	for _, cat := range schema.AllCategories {
+		if _, ran := categories[cat]; ran {
+			continue
+		}
+		categories[cat] = schema.CategoryInfo{
+			Status: schema.StatusNotApplicable,
+			Reason: notApplicableReason(check, cat),
+		}
+	}
+
 	toolVersions := make(map[string]schema.ToolVersion)
 	if lock != nil {
 		for name, entry := range lock.Tools {
@@ -415,4 +430,25 @@ func writeMarkdownProjections(repoPath, latestDir string, results map[string]*ad
 	}
 
 	return nil
+}
+
+// applicabilityKeyFor maps a manifest category onto the key the check's
+// applicability table uses for it. The two vocabularies differ: the check
+// speaks of "sca" and "db", the manifest of "dependencies" and "database".
+var applicabilityKeyFor = map[string]string{
+	"dependencies": "sca",
+	"database":     "db",
+}
+
+// notApplicableReason recovers why a category was never scanned, so the
+// manifest carries the check's own explanation rather than a bare status.
+func notApplicableReason(check *schema.TinkitCheck, category string) string {
+	key := category
+	if mapped, ok := applicabilityKeyFor[category]; ok {
+		key = mapped
+	}
+	if entry, ok := check.Applicability[key]; ok && entry.Reason != "" {
+		return entry.Reason
+	}
+	return "not applicable to this repository"
 }

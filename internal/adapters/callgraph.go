@@ -25,7 +25,7 @@ func (a *CallGraphAdapter) Category() string {
 
 func (a *CallGraphAdapter) IsApplicable(check *schema.TinkitCheck) bool {
 	entry, ok := check.Applicability["call_graph"]
-	return ok && entry.Status != schema.StatusNotApplicable
+	return ok && entry.Status.ShouldRun()
 }
 
 func (a *CallGraphAdapter) Run(ctx context.Context, repoPath string, opts RunOptions) (*CategoryResult, error) {

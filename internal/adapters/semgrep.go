@@ -26,7 +26,7 @@ func (a *SemgrepAdapter) Category() string {
 
 func (a *SemgrepAdapter) IsApplicable(check *schema.TinkitCheck) bool {
 	entry, ok := check.Applicability["security"]
-	return ok && entry.Status != schema.StatusNotApplicable
+	return ok && entry.Status.ShouldRun()
 }
 
 func (a *SemgrepAdapter) Run(ctx context.Context, repoPath string, opts RunOptions) (*CategoryResult, error) {

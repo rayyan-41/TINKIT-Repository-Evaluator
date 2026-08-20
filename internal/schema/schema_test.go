@@ -33,7 +33,7 @@ func TestTinkitCheck_RoundTrip(t *testing.T) {
 			},
 		},
 		Applicability: map[string]ApplicabilityEntry{
-			"security": {Status: StatusSucceeded, Tools: []string{"semgrep"}, Reason: "python detected"},
+			"security": {Status: ApplicableYes, Tools: []string{"semgrep"}, Reason: "python detected"},
 		},
 	}
 
@@ -56,7 +56,7 @@ func TestTinkitCheck_RoundTrip(t *testing.T) {
 	if decoded.CodeOrganization.Style != original.CodeOrganization.Style {
 		t.Errorf("code org style mismatch")
 	}
-	if decoded.Applicability["security"].Status != StatusSucceeded {
+	if decoded.Applicability["security"].Status != ApplicableYes {
 		t.Errorf("applicability status mismatch")
 	}
 }

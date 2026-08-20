@@ -328,13 +328,13 @@ func buildApplicability(detResults map[string]detector.DetectionResult, stats sc
 	if cfg.Stages.Security {
 		if hasPython || hasJS || hasManifests {
 			applicability["security"] = schema.ApplicabilityEntry{
-				Status: schema.StatusSucceeded,
+				Status: schema.ApplicableYes,
 				Tools:  []string{"semgrep"},
 				Reason: "code detected",
 			}
 		} else {
 			applicability["security"] = schema.ApplicabilityEntry{
-				Status: schema.StatusNotApplicable,
+				Status: schema.ApplicableNo,
 				Reason: "no supported languages detected",
 			}
 		}
@@ -342,7 +342,7 @@ func buildApplicability(detResults map[string]detector.DetectionResult, stats sc
 
 	if cfg.Stages.Secrets {
 		applicability["secrets"] = schema.ApplicabilityEntry{
-			Status: schema.StatusSucceeded,
+			Status: schema.ApplicableYes,
 			Tools:  []string{"trufflehog"},
 			Reason: "always applicable",
 		}
@@ -351,13 +351,13 @@ func buildApplicability(detResults map[string]detector.DetectionResult, stats sc
 	if cfg.Stages.SCA {
 		if hasManifests {
 			applicability["sca"] = schema.ApplicabilityEntry{
-				Status: schema.StatusSucceeded,
+				Status: schema.ApplicableYes,
 				Tools:  []string{"osv-scanner"},
 				Reason: "manifest files found",
 			}
 		} else {
 			applicability["sca"] = schema.ApplicabilityEntry{
-				Status: schema.StatusNotApplicable,
+				Status: schema.ApplicableNo,
 				Reason: "no manifest files found",
 			}
 		}
@@ -373,13 +373,13 @@ func buildApplicability(detResults map[string]detector.DetectionResult, stats sc
 		}
 		if hasIaC {
 			applicability["platforms"] = schema.ApplicabilityEntry{
-				Status: schema.StatusSucceeded,
+				Status: schema.ApplicableYes,
 				Tools:  []string{"checkov"},
 				Reason: "IaC files detected",
 			}
 		} else {
 			applicability["platforms"] = schema.ApplicabilityEntry{
-				Status: schema.StatusNotApplicable,
+				Status: schema.ApplicableNo,
 				Reason: "no IaC files detected",
 			}
 		}
@@ -395,13 +395,13 @@ func buildApplicability(detResults map[string]detector.DetectionResult, stats sc
 		}
 		if hasORM {
 			applicability["db"] = schema.ApplicabilityEntry{
-				Status: schema.StatusSucceeded,
+				Status: schema.ApplicableYes,
 				Tools:  []string{"orm-introspect"},
 				Reason: "ORM detected",
 			}
 		} else {
 			applicability["db"] = schema.ApplicabilityEntry{
-				Status: schema.StatusNotApplicable,
+				Status: schema.ApplicableNo,
 				Reason: "no ORM detected",
 			}
 		}
@@ -417,13 +417,13 @@ func buildApplicability(detResults map[string]detector.DetectionResult, stats sc
 		}
 		if hasFramework {
 			applicability["api"] = schema.ApplicabilityEntry{
-				Status: schema.StatusSucceeded,
+				Status: schema.ApplicableYes,
 				Tools:  []string{"openapi-native"},
 				Reason: "web framework detected",
 			}
 		} else {
 			applicability["api"] = schema.ApplicabilityEntry{
-				Status: schema.StatusNotApplicable,
+				Status: schema.ApplicableNo,
 				Reason: "no web framework detected",
 			}
 		}
@@ -431,9 +431,31 @@ func buildApplicability(detResults map[string]detector.DetectionResult, stats sc
 
 	if cfg.Stages.CallGraph {
 		applicability["call_graph"] = schema.ApplicabilityEntry{
-			Status: schema.StatusSucceeded,
+			Status: schema.ApplicableYes,
 			Tools:  []string{"semgrep"},
 			Reason: "fallback: codeql not enabled",
+		}
+	}
+
+	// A stage switched off in the config is not the same fact as a stage that
+	// does not apply to the repo. Omitting it entirely -- which is what used to
+	// happen -- left a reader unable to tell whether Tinkit considered the
+	// category at all.
+	disabled := map[string]bool{
+		"security":   !cfg.Stages.Security,
+		"secrets":    !cfg.Stages.Secrets,
+		"sca":        !cfg.Stages.SCA,
+		"platforms":  !cfg.Stages.Platforms,
+		"db":         !cfg.Stages.DB,
+		"api":        !cfg.Stages.API,
+		"call_graph": !cfg.Stages.CallGraph,
+	}
+	for cat, off := range disabled {
+		if off {
+			applicability[cat] = schema.ApplicabilityEntry{
+				Status: schema.ApplicableNo,
+				Reason: "disabled by config (stages." + cat + " = false)",
+			}
 		}
 	}
 

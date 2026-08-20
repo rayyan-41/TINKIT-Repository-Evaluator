@@ -32,3 +32,17 @@ type CategoryInfo struct {
 	Shards             []string `json:"shards,omitempty"`
 	Index              string   `json:"index,omitempty"`
 }
+
+// AllCategories is every category a manifest describes, in a fixed order.
+// Every one appears in every manifest, so a reader can tell an inapplicable
+// category from an unsupported one.
+var AllCategories = []string{
+	"api",
+	"call_graph",
+	"database",
+	"dependencies",
+	"git_history",
+	"platforms",
+	"secrets",
+	"security",
+}

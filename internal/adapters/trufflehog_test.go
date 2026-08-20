@@ -21,7 +21,7 @@ func TestTruffleHogAdapter_IsApplicable(t *testing.T) {
 
 	check := &schema.TinkitCheck{
 		Applicability: map[string]schema.ApplicabilityEntry{
-			"secrets": {Status: schema.StatusSucceeded},
+			"secrets": {Status: schema.ApplicableYes},
 		},
 	}
 	if !a.IsApplicable(check) {
@@ -30,7 +30,7 @@ func TestTruffleHogAdapter_IsApplicable(t *testing.T) {
 
 	check2 := &schema.TinkitCheck{
 		Applicability: map[string]schema.ApplicabilityEntry{
-			"secrets": {Status: schema.StatusNotApplicable},
+			"secrets": {Status: schema.ApplicableNo},
 		},
 	}
 	if a.IsApplicable(check2) {

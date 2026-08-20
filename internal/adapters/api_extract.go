@@ -28,7 +28,7 @@ func (a *APIExtractAdapter) Category() string {
 
 func (a *APIExtractAdapter) IsApplicable(check *schema.TinkitCheck) bool {
 	entry, ok := check.Applicability["api"]
-	return ok && entry.Status != schema.StatusNotApplicable
+	return ok && entry.Status.ShouldRun()
 }
 
 func (a *APIExtractAdapter) Run(ctx context.Context, repoPath string, opts RunOptions) (*CategoryResult, error) {

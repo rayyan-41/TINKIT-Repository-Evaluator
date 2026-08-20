@@ -35,7 +35,7 @@ func (a *CheckovAdapter) Category() string {
 
 func (a *CheckovAdapter) IsApplicable(check *schema.TinkitCheck) bool {
 	entry, ok := check.Applicability["platforms"]
-	return ok && entry.Status != schema.StatusNotApplicable
+	return ok && entry.Status.ShouldRun()
 }
 
 func (a *CheckovAdapter) Run(ctx context.Context, repoPath string, opts RunOptions) (*CategoryResult, error) {
