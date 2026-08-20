@@ -6,3 +6,9 @@ dist/
 tinkit.check.json
 /tinkit.lock
 /tinkit.config
+/tinkit.json
+/tinkit.md
+fixtures/**/tinkit.json
+fixtures/**/tinkit.md
+fixtures/**/tinkit.lock
+fixtures/**/tinkit.config

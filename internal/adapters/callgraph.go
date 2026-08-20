@@ -6,6 +6,7 @@ import (
 	"os/exec"
 
 	"github.com/rayyan-41/Tinkit/internal/schema"
+	"github.com/rayyan-41/Tinkit/internal/tools"
 )
 
 type CallGraphAdapter struct{}
@@ -28,12 +29,16 @@ func (a *CallGraphAdapter) IsApplicable(check *schema.TinkitCheck) bool {
 }
 
 func (a *CallGraphAdapter) Run(ctx context.Context, repoPath string, opts RunOptions) (*CategoryResult, error) {
+	if _, installed := opts.Lookup("semgrep"); !installed {
+		return ToolNotInstalled("call_graph", "semgrep", tools.InstallHint("semgrep")), nil
+	}
+
 	edges, entryPoints, err := extractCallGraph(ctx, repoPath, opts)
 	if err != nil {
 		return &CategoryResult{
 			Category: "call_graph",
 			Status:   schema.StatusFailed,
-			Reason:   err.Error(),
+			Reason:   commandFailureReason(err),
 		}, nil
 	}
 

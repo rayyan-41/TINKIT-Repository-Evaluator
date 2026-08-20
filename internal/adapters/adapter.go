@@ -88,3 +88,45 @@ func commandFailureReason(err error) string {
 }
 
 const maxStderrLines = 5
+
+// Lookup resolves a tool to an executable path, reporting whether it is
+// installed at all. The .tinkit/bin cache wins over PATH, for the same
+// determinism reason as Tool.
+func (o RunOptions) Lookup(name string) (string, bool) {
+	if o.BinDir != "" {
+		candidate := filepath.Join(o.BinDir, name)
+		if runtime.GOOS == "windows" {
+			candidate += ".exe"
+		}
+		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+			return candidate, true
+		}
+	}
+	if path, err := exec.LookPath(name); err == nil {
+		return path, true
+	}
+	return name, false
+}
+
+// ToolNotInstalled reports a stage that could not run because its tool is
+// absent from both the .tinkit/bin cache and PATH.
+//
+// This is deliberately not "failed". Section 8 makes a scan all-or-nothing: any
+// failed stage aborts the run and writes no manifest. A tool the user was never
+// able to install -- semgrep publishes no release binaries, so `tinkit init`
+// prints instructions and moves on -- would therefore take down every scan on
+// every repo, including the seven categories that worked. A stage whose
+// precondition is unmet was never attempted, which is what not_applicable
+// means (section 7.7), and the reason says exactly which tool is missing so
+// nobody mistakes it for "this repo has no security surface".
+func ToolNotInstalled(category, tool, installHint string) *CategoryResult {
+	reason := tool + " is not installed"
+	if installHint != "" {
+		reason += "; " + installHint
+	}
+	return &CategoryResult{
+		Category: category,
+		Status:   schema.StatusNotApplicable,
+		Reason:   reason,
+	}
+}

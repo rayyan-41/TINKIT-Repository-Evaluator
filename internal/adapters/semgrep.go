@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/rayyan-41/Tinkit/internal/schema"
+	"github.com/rayyan-41/Tinkit/internal/tools"
 )
 
 type SemgrepAdapter struct{}
@@ -35,13 +36,18 @@ func (a *SemgrepAdapter) Run(ctx context.Context, repoPath string, opts RunOptio
 	}
 	args = append(args, repoPath)
 
-	cmd := exec.CommandContext(ctx, opts.Tool("semgrep"), args...)
+	bin, installed := opts.Lookup("semgrep")
+	if !installed {
+		return ToolNotInstalled("security", "semgrep", tools.InstallHint("semgrep")), nil
+	}
+
+	cmd := exec.CommandContext(ctx, bin, args...)
 	output, err := cmd.Output()
 	if err != nil {
 		return &CategoryResult{
 			Category: "security",
 			Status:   schema.StatusFailed,
-			Reason:   err.Error(),
+			Reason:   commandFailureReason(err),
 		}, nil
 	}
 

@@ -340,3 +340,18 @@ func ArchiveMember(tool ToolInfo, asset Asset) string {
 func subst(s, version string) string {
 	return strings.ReplaceAll(s, "{version}", version)
 }
+
+// InstallHint returns the human-readable installation instructions for a tool
+// that Tinkit cannot install itself, or a pointer at `tinkit init` for one it
+// can. Adapters use it so a missing tool explains itself at the point of use
+// rather than only during init.
+func InstallHint(name string) string {
+	tool, ok := ToolCatalog[name]
+	if !ok {
+		return ""
+	}
+	if tool.ExternalInstall != "" {
+		return tool.ExternalInstall
+	}
+	return "run `tinkit init` to install it"
+}

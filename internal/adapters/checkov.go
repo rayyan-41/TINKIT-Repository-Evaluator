@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/rayyan-41/Tinkit/internal/schema"
+	"github.com/rayyan-41/Tinkit/internal/tools"
 )
 
 // checkovMisconfigurationsFound is the exit code checkov uses to report that
@@ -45,7 +46,12 @@ func (a *CheckovAdapter) Run(ctx context.Context, repoPath string, opts RunOptio
 		args = append(args, "--skip-path", excl)
 	}
 
-	cmd := exec.CommandContext(ctx, opts.Tool("checkov"), args...)
+	bin, installed := opts.Lookup("checkov")
+	if !installed {
+		return ToolNotInstalled("platforms", "checkov", tools.InstallHint("checkov")), nil
+	}
+
+	cmd := exec.CommandContext(ctx, bin, args...)
 	output, err := cmd.Output()
 	if err != nil {
 		var exitErr *exec.ExitError

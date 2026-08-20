@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/rayyan-41/Tinkit/internal/schema"
+	"github.com/rayyan-41/Tinkit/internal/tools"
 )
 
 type TruffleHogAdapter struct{}
@@ -29,7 +30,12 @@ func (a *TruffleHogAdapter) IsApplicable(check *schema.TinkitCheck) bool {
 }
 
 func (a *TruffleHogAdapter) Run(ctx context.Context, repoPath string, opts RunOptions) (*CategoryResult, error) {
-	cmd := exec.CommandContext(ctx, opts.Tool("trufflehog"), "filesystem", "--json", repoPath)
+	bin, installed := opts.Lookup("trufflehog")
+	if !installed {
+		return ToolNotInstalled("secrets", "trufflehog", tools.InstallHint("trufflehog")), nil
+	}
+
+	cmd := exec.CommandContext(ctx, bin, "filesystem", "--json", repoPath)
 	output, err := cmd.Output()
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() == 1 {

@@ -15,10 +15,10 @@ func TestExtractBinary_TarGzNestedMember(t *testing.T) {
 	// ripgrep's layout: the binary sits under a versioned directory alongside
 	// docs and shell completions, several of which are also plain files.
 	archive := makeTarGz(t, map[string]string{
-		"ripgrep-15.2.0-x86_64-unknown-linux-musl/COPYING":         "license text",
-		"ripgrep-15.2.0-x86_64-unknown-linux-musl/README.md":       "readme",
+		"ripgrep-15.2.0-x86_64-unknown-linux-musl/COPYING":          "license text",
+		"ripgrep-15.2.0-x86_64-unknown-linux-musl/README.md":        "readme",
 		"ripgrep-15.2.0-x86_64-unknown-linux-musl/complete/rg.bash": "completions",
-		"ripgrep-15.2.0-x86_64-unknown-linux-musl/rg":              "RGBINARY",
+		"ripgrep-15.2.0-x86_64-unknown-linux-musl/rg":               "RGBINARY",
 	})
 
 	dir := t.TempDir()
@@ -43,9 +43,9 @@ func TestExtractBinary_TarGzNestedMember(t *testing.T) {
 func TestExtractBinary_TarGzRootMember(t *testing.T) {
 	// trufflehog's layout: binary at the archive root.
 	archive := makeTarGz(t, map[string]string{
-		"LICENSE":              "license",
+		"LICENSE":               "license",
 		"docs/man/trufflehog.1": "man page",
-		"trufflehog":           "THBINARY",
+		"trufflehog":            "THBINARY",
 	})
 
 	dir := t.TempDir()
@@ -143,10 +143,10 @@ func TestExtractBinary_MissingMemberIsAnError(t *testing.T) {
 // on some producers use backslashes.
 func TestNormalizeEntry(t *testing.T) {
 	cases := map[string]string{
-		"./pkg/rg":  "pkg/rg",
-		"pkg/rg":    "pkg/rg",
-		`pkg\rg`:    "pkg/rg",
-		"pkg//rg":   "pkg/rg",
+		"./pkg/rg": "pkg/rg",
+		"pkg/rg":   "pkg/rg",
+		`pkg\rg`:   "pkg/rg",
+		"pkg//rg":  "pkg/rg",
 	}
 	for in, want := range cases {
 		if got := normalizeEntry(in); got != want {

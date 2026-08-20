@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/rayyan-41/Tinkit/internal/schema"
+	"github.com/rayyan-41/Tinkit/internal/tools"
 )
 
 type OSVScannerAdapter struct{}
@@ -39,7 +40,12 @@ func (a *OSVScannerAdapter) Run(ctx context.Context, repoPath string, opts RunOp
 	// "flag provided but not defined: -json" -- the adapter and the pinned tool
 	// version disagreed. The JSON shape is unchanged between the two, so only
 	// the command line needed to move.
-	cmd := exec.CommandContext(ctx, opts.Tool("osv-scanner"), "scan", "source", "--format", "json", repoPath)
+	bin, installed := opts.Lookup("osv-scanner")
+	if !installed {
+		return ToolNotInstalled("dependencies", "osv-scanner", tools.InstallHint("osv-scanner")), nil
+	}
+
+	cmd := exec.CommandContext(ctx, bin, "scan", "source", "--format", "json", repoPath)
 	output, err := cmd.Output()
 	if err != nil {
 		exitErr, isExit := err.(*exec.ExitError)
