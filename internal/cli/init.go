@@ -21,11 +21,16 @@ var (
 )
 
 var initCmd = &cobra.Command{
-	Use:   "init",
+	Use:   "init [path]",
 	Short: "Download and verify tool binaries",
 	Long: `Downloads and verifies all tool binaries at their latest stable versions.
 Writes tinkit.lock and default tinkit.config if none exists.`,
+	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if err := resolveRepoPath(args); err != nil {
+			return err
+		}
+
 		platform := tools.DetectPlatform()
 		fmt.Printf("Platform: %s\n", platform)
 

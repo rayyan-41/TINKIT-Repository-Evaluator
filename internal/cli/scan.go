@@ -16,12 +16,17 @@ import (
 var scanMode string
 
 var scanCmd = &cobra.Command{
-	Use:   "scan",
+	Use:   "scan [path]",
 	Short: "Full analysis run using applicable tool adapters",
 	Long: `Full analysis run. Reads tinkit.check.json (runs check first if missing/stale)
 and tinkit.lock. Executes all applicable stages. Writes tinkit.json, tinkit.md,
 and archives a copy to .tinkit/runs/.`,
+	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if err := resolveRepoPath(args); err != nil {
+			return err
+		}
+
 		cfg, err := config.LoadConfig(resolveConfigPath())
 		if err != nil {
 			return fmt.Errorf("loading config: %w", err)

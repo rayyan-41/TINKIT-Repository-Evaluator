@@ -11,11 +11,16 @@ import (
 )
 
 var checkCmd = &cobra.Command{
-	Use:   "check",
+	Use:   "check [path]",
 	Short: "Fast probe: detect languages, frameworks, and applicability",
 	Long: `Fast probe (target: seconds). Detects languages, frameworks, ORMs, IaC usage.
 Produces the applicability table and a size/cost estimate. Writes tinkit.check.json.`,
+	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if err := resolveRepoPath(args); err != nil {
+			return err
+		}
+
 		cfg, err := config.LoadConfig(resolveConfigPath())
 		if err != nil {
 			return fmt.Errorf("loading config: %w", err)

@@ -62,6 +62,32 @@ func resolveConfigPath() string {
 	return filepath.Join(repoPath, "tinkit.config")
 }
 
+// resolveRepoPath settles the repository to operate on.
+//
+// The documented surface is --path (design doc §5), but `tinkit scan ./repo` is
+// what anyone reaching for the tool types first, and cobra accepts stray
+// positional arguments by default -- so that invocation used to be accepted and
+// silently scan the current directory instead. Reporting on the wrong tree
+// without saying so is worse than either honouring the argument or rejecting
+// it, so the positional form is accepted as an alias, and a conflict between
+// the two is an error rather than a silent preference.
+func resolveRepoPath(args []string) error {
+	if len(args) == 0 {
+		return nil
+	}
+	if repoPathFlagSet() && filepath.Clean(args[0]) != filepath.Clean(repoPath) {
+		return fmt.Errorf("conflicting repository paths: --path %q and positional %q", repoPath, args[0])
+	}
+	repoPath = args[0]
+	return nil
+}
+
+// repoPathFlagSet reports whether --path was given explicitly, as opposed to
+// sitting at its default.
+func repoPathFlagSet() bool {
+	return rootCmd.PersistentFlags().Changed("path")
+}
+
 // exitCoder is implemented by errors that map to a specific CLI exit code from
 // design doc §5.
 type exitCoder interface {
