@@ -36,21 +36,21 @@ type Commit struct {
 }
 
 type Package struct {
-	Name           string          `json:"name"`
-	Version        string          `json:"version"`
-	Ecosystem      string          `json:"ecosystem"`
+	Name            string          `json:"name"`
+	Version         string          `json:"version"`
+	Ecosystem       string          `json:"ecosystem"`
 	Vulnerabilities []Vulnerability `json:"vulnerabilities,omitempty"`
 }
 
 type Vulnerability struct {
-	ID          string `json:"id"`
-	Severity    string `json:"severity"`
+	ID           string `json:"id"`
+	Severity     string `json:"severity"`
 	FixedVersion string `json:"fixed_version,omitempty"`
 }
 
 type TableSchema struct {
-	Source  string             `json:"source"`
-	Tables  []Table            `json:"tables"`
+	Source string  `json:"source"`
+	Tables []Table `json:"tables"`
 }
 
 type Table struct {
@@ -60,9 +60,19 @@ type Table struct {
 }
 
 type Column struct {
-	Name        string `json:"name"`
-	Type        string `json:"type"`
-	PrimaryKey  bool   `json:"primary_key,omitempty"`
+	Name       string `json:"name"`
+	Type       string `json:"type"`
+	PrimaryKey bool   `json:"primary_key,omitempty"`
+	Unique     bool   `json:"unique,omitempty"`
+	// Nullable is a pointer because "not declared" and "declared nullable"
+	// are different facts, and an ORM's default differs by field type.
+	Nullable *bool `json:"nullable,omitempty"`
+	// Default is the expression as written in the model, not an evaluated
+	// value -- "datetime.utcnow" is a callable, not a timestamp.
+	Default string `json:"default,omitempty"`
+	// ForeignKey is the reference as written, e.g. "users.id" for SQLAlchemy
+	// or the model name for Django.
+	ForeignKey string `json:"foreign_key,omitempty"`
 }
 
 type Relationship struct {
@@ -83,10 +93,10 @@ type LargestFile struct {
 }
 
 type Framework struct {
-	Name       string   `json:"name"`
-	Category   string   `json:"category"`
+	Name       string     `json:"name"`
+	Category   string     `json:"category"`
 	Confidence Confidence `json:"confidence"`
-	Signals    []string `json:"signals"`
+	Signals    []string   `json:"signals"`
 }
 
 type ToolVersion struct {
@@ -96,7 +106,7 @@ type ToolVersion struct {
 }
 
 type ApplicabilityEntry struct {
-	Status  Status   `json:"status"`
-	Tools   []string `json:"tools"`
-	Reason  string   `json:"reason"`
+	Status Status   `json:"status"`
+	Tools  []string `json:"tools"`
+	Reason string   `json:"reason"`
 }

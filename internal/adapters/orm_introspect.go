@@ -31,7 +31,7 @@ func (a *ORMIntrospectAdapter) IsApplicable(check *schema.TinkitCheck) bool {
 }
 
 func (a *ORMIntrospectAdapter) Run(ctx context.Context, repoPath string, opts RunOptions) (*CategoryResult, error) {
-	schemas, err := extractDBSchemas(repoPath)
+	schemas, err := extractDBSchemas(repoPath, NewExcluder(opts.ExcludePatterns))
 	if err != nil {
 		return &CategoryResult{
 			Category: "database",
@@ -52,15 +52,34 @@ func (a *ORMIntrospectAdapter) Run(ctx context.Context, repoPath string, opts Ru
 	}, nil
 }
 
-func extractDBSchemas(repoPath string) ([]schema.TableSchema, error) {
+func extractDBSchemas(repoPath string, excluder *Excluder) ([]schema.TableSchema, error) {
 	var schemas []schema.TableSchema
 
 	err := filepath.Walk(repoPath, func(path string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() {
+		if err != nil {
 			return nil
 		}
-		if shouldSkipDir(filepath.Dir(path)) {
-			return filepath.SkipDir
+
+		rel, relErr := filepath.Rel(repoPath, path)
+		if relErr != nil {
+			return nil
+		}
+		rel = filepath.ToSlash(rel)
+
+		if info.IsDir() {
+			// Skipping is decided on the directory entry itself. The previous
+			// code tested the *parent* of every file and returned SkipDir from
+			// a file callback, which skips the remainder of the containing
+			// directory -- so whether a directory was pruned depended on which
+			// file in it was visited first.
+			if rel != "." && (shouldSkipDir(path) || excluder.Matches(rel)) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+
+		if excluder.Matches(rel) {
+			return nil
 		}
 
 		ext := filepath.Ext(path)
@@ -69,18 +88,17 @@ func extractDBSchemas(repoPath string) ([]schema.TableSchema, error) {
 		}
 
 		tables, err := extractTablesFromFile(path)
-		if err != nil {
+		if err != nil || len(tables) == 0 {
 			return nil
 		}
 
-		if len(tables) > 0 {
-			relPath, _ := filepath.Rel(repoPath, path)
-			schemas = append(schemas, schema.TableSchema{
-				Source: relPath,
-				Tables: tables,
-			})
-		}
-
+		schemas = append(schemas, schema.TableSchema{
+			// Forward slashes regardless of host, per section 2.1. This
+			// reported "auth\models.py" on Windows and "auth/models.py"
+			// elsewhere, so the same repo produced two different outputs.
+			Source: rel,
+			Tables: tables,
+		})
 		return nil
 	})
 
@@ -88,11 +106,26 @@ func extractDBSchemas(repoPath string) ([]schema.TableSchema, error) {
 }
 
 var (
-	sqlAlchemyModelRe = regexp.MustCompile(`class\s+(\w+)\(.*Base.*\):`)
-	sqlAlchemyColRe   = regexp.MustCompile(`(\w+)\s*=\s*Column\(([^)]+)\)`)
-	djangoModelRe     = regexp.MustCompile(`class\s+(\w+)\(.*models\.Model\):`)
-	djangoFieldRe     = regexp.MustCompile(`(\w+)\s*=\s*models\.(\w+)Field\(`)
+	sqlAlchemyModelRe = regexp.MustCompile(`^\s*class\s+(\w+)\(.*(?:Base|DeclarativeBase).*\)\s*:`)
+	djangoModelRe     = regexp.MustCompile(`^\s*class\s+(\w+)\(.*models\.Model.*\)\s*:`)
+	tableNameRe       = regexp.MustCompile(`__tablename__\s*=\s*["']([^"']+)["']`)
+	djangoTableRe     = regexp.MustCompile(`db_table\s*=\s*["']([^"']+)["']`)
+
+	// SQLAlchemy's classic Column() and 2.0's mapped_column() are the same
+	// shape as far as introspection is concerned.
+	sqlAlchemyColRe = regexp.MustCompile(`(\w+)\s*(?::\s*Mapped\[([^\]]+)\]\s*)?=\s*(?:Column|mapped_column)\s*\(`)
+	djangoFieldRe   = regexp.MustCompile(`(\w+)\s*=\s*models\.(\w+)\s*\(`)
+	foreignKeyRe    = regexp.MustCompile(`ForeignKey\(\s*["']([^"'.]+)`)
 )
+
+// pythonClassBody tracks how far a model class extends, so columns are never
+// attributed to the class that happens to precede them at module level.
+type pythonClassBody struct {
+	table *schema.Table
+	// indent is the class statement's own indentation. Anything at or left of
+	// it has left the class body.
+	indent int
+}
 
 func extractTablesFromFile(path string) ([]schema.Table, error) {
 	f, err := os.Open(path)
@@ -102,97 +135,333 @@ func extractTablesFromFile(path string) ([]schema.Table, error) {
 	defer f.Close()
 
 	var tables []schema.Table
-	var currentTable *schema.Table
+	var current *pythonClassBody
+
+	flush := func() {
+		// A declarative base class matches the same "class X(Base)" shape as a
+		// model but declares no columns. It is not a table, and emitting it as
+		// one put an empty "base" table in the output.
+		if current != nil {
+			if len(current.table.Columns) > 0 {
+				tables = append(tables, *current.table)
+			}
+			current = nil
+		}
+	}
 
 	scanner := bufio.NewScanner(f)
+	// Model files can carry long generated lines; the default 64KB limit
+	// silently truncates a file mid-scan.
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+
 	for scanner.Scan() {
 		line := scanner.Text()
+		trimmed := strings.TrimSpace(line)
 
 		if m := sqlAlchemyModelRe.FindStringSubmatch(line); m != nil {
-			if currentTable != nil {
-				tables = append(tables, *currentTable)
-			}
-			currentTable = &schema.Table{
-				Name: strings.ToLower(m[1]),
-			}
+			flush()
+			current = newClassBody(line, m[1])
 			continue
 		}
-
 		if m := djangoModelRe.FindStringSubmatch(line); m != nil {
-			if currentTable != nil {
-				tables = append(tables, *currentTable)
-			}
-			currentTable = &schema.Table{
-				Name: strings.ToLower(m[1]),
-			}
+			flush()
+			current = newClassBody(line, m[1])
 			continue
 		}
 
-		if currentTable != nil {
-			if m := sqlAlchemyColRe.FindStringSubmatch(line); m != nil {
-				col := schema.Column{
-					Name: m[1],
-					Type: extractColumnType(m[2]),
-				}
-				if strings.Contains(m[2], "primary_key") {
-					col.PrimaryKey = true
-				}
-				currentTable.Columns = append(currentTable.Columns, col)
-			}
+		if current == nil || trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
 
-			if m := djangoFieldRe.FindStringSubmatch(line); m != nil {
-				col := schema.Column{
-					Name: m[1],
-					Type: djangoFieldType(m[2]),
-				}
-				if m[2] == "Auto" || strings.Contains(line, "primary_key=True") {
-					col.PrimaryKey = true
-				}
-				currentTable.Columns = append(currentTable.Columns, col)
+		// A line at or left of the class's own indentation ends the class.
+		if lineIndent(line) <= current.indent {
+			flush()
+			continue
+		}
+
+		// The ORM's declared table name always wins over the class name.
+		// Reporting "user" for a class annotated __tablename__ = 'users' names
+		// a table that does not exist in the database.
+		if m := tableNameRe.FindStringSubmatch(line); m != nil {
+			current.table.Name = m[1]
+			continue
+		}
+		if m := djangoTableRe.FindStringSubmatch(line); m != nil {
+			current.table.Name = m[1]
+			continue
+		}
+
+		if m := sqlAlchemyColRe.FindStringSubmatch(line); m != nil {
+			args, ok := balancedArgs(line[strings.Index(line, m[0])+len(m[0])-1:])
+			if !ok {
+				continue
+			}
+			addSQLAlchemyColumn(current.table, m[1], m[2], args)
+			continue
+		}
+
+		if m := djangoFieldRe.FindStringSubmatch(line); m != nil {
+			args, _ := balancedArgs(line[strings.Index(line, m[0])+len(m[0])-1:])
+			addDjangoField(current.table, m[1], m[2], args)
+			continue
+		}
+	}
+
+	flush()
+	return tables, scanner.Err()
+}
+
+func newClassBody(line, name string) *pythonClassBody {
+	// The class name is a fallback only; __tablename__ or Meta.db_table
+	// replaces it when present.
+	return &pythonClassBody{
+		table:  &schema.Table{Name: strings.ToLower(name)},
+		indent: lineIndent(line),
+	}
+}
+
+func lineIndent(line string) int {
+	n := 0
+	for _, r := range line {
+		switch r {
+		case ' ':
+			n++
+		case '\t':
+			// Treat a tab as a single level; only relative depth matters.
+			n += 4
+		default:
+			return n
+		}
+	}
+	return n
+}
+
+// balancedArgs returns the argument text of a call, given a string starting at
+// its opening parenthesis.
+//
+// The previous pattern was Column\(([^)]+)\), which stops at the first closing
+// paren. On the project's own fixture that turned Column(String(50), unique=True)
+// into the type "String(50" -- a truncated type reported as fact.
+func balancedArgs(s string) (string, bool) {
+	if len(s) == 0 || s[0] != '(' {
+		return "", false
+	}
+
+	depth := 0
+	var quote byte
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if quote != 0 {
+			if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch c {
+		case '\'', '"':
+			quote = c
+		case '(', '[':
+			depth++
+		case ')', ']':
+			depth--
+			if depth == 0 {
+				return s[1:i], true
+			}
+		}
+	}
+	// An unbalanced call is a continuation onto the next line; report what
+	// there is rather than silently truncating at a paren that closes nothing.
+	return s[1:], false
+}
+
+// splitArgs splits a call's arguments on top-level commas, so that
+// "String(50), unique=True" yields ["String(50)", "unique=True"] rather than
+// splitting inside the type's own parentheses.
+func splitArgs(args string) []string {
+	var out []string
+	depth := 0
+	var quote byte
+	start := 0
+	for i := 0; i < len(args); i++ {
+		c := args[i]
+		if quote != 0 {
+			if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch c {
+		case '\'', '"':
+			quote = c
+		case '(', '[':
+			depth++
+		case ')', ']':
+			depth--
+		case ',':
+			if depth == 0 {
+				out = append(out, strings.TrimSpace(args[start:i]))
+				start = i + 1
+			}
+		}
+	}
+	if rest := strings.TrimSpace(args[start:]); rest != "" {
+		out = append(out, rest)
+	}
+	return out
+}
+
+// mappedType is the Python type from a SQLAlchemy 2.0 Mapped[...] annotation,
+// empty for classic Column() declarations.
+func addSQLAlchemyColumn(table *schema.Table, name, mappedType, args string) {
+	parts := splitArgs(args)
+
+	col := schema.Column{Name: name, Type: "unknown"}
+	for i, p := range parts {
+		// The type is the first positional argument. A leading string is the
+		// explicit column name, not the type.
+		if i == 0 && !strings.Contains(p, "=") && !strings.HasPrefix(p, "'") && !strings.HasPrefix(p, `"`) {
+			col.Type = p
+			continue
+		}
+		switch {
+		case strings.HasPrefix(p, "primary_key"):
+			col.PrimaryKey = strings.HasSuffix(p, "True")
+		case strings.HasPrefix(p, "unique"):
+			col.Unique = strings.HasSuffix(p, "True")
+		case strings.HasPrefix(p, "nullable"):
+			col.Nullable = boolPtr(strings.HasSuffix(p, "True"))
+		case strings.HasPrefix(p, "default"):
+			col.Default = strings.TrimSpace(strings.TrimPrefix(p, "default="))
+		case strings.HasPrefix(p, "ForeignKey"):
+			addRelationship(table, foreignKeyTarget(p), "many_to_one")
+			col.ForeignKey = foreignKeyRef(p)
+		}
+	}
+
+	// mapped_column(primary_key=True) carries no SQL type; the Mapped[...]
+	// annotation is where the type lives in 2.0-style models.
+	if col.Type == "unknown" && mappedType != "" {
+		col.Type = strings.TrimSpace(mappedType)
+	}
+
+	// ForeignKey can also appear as a positional argument after the type.
+	if col.ForeignKey == "" {
+		for _, p := range parts {
+			if strings.HasPrefix(p, "ForeignKey") {
+				addRelationship(table, foreignKeyTarget(p), "many_to_one")
+				col.ForeignKey = foreignKeyRef(p)
 			}
 		}
 	}
 
-	if currentTable != nil {
-		tables = append(tables, *currentTable)
-	}
-
-	return tables, nil
+	table.Columns = append(table.Columns, col)
 }
 
-func extractColumnType(typeStr string) string {
-	typeStr = strings.TrimSpace(typeStr)
-	parts := strings.Split(typeStr, ",")
-	if len(parts) > 0 {
-		t := strings.TrimSpace(parts[0])
-		t = strings.Trim(t, "'\"")
-		return t
+func addDjangoField(table *schema.Table, name, fieldType, args string) {
+	col := schema.Column{Name: name, Type: djangoFieldType(fieldType)}
+	for _, p := range splitArgs(args) {
+		switch {
+		case strings.HasPrefix(p, "primary_key"):
+			col.PrimaryKey = strings.HasSuffix(p, "True")
+		case strings.HasPrefix(p, "unique"):
+			col.Unique = strings.HasSuffix(p, "True")
+		case strings.HasPrefix(p, "null"):
+			col.Nullable = boolPtr(strings.HasSuffix(p, "True"))
+		case strings.HasPrefix(p, "default"):
+			col.Default = strings.TrimSpace(strings.TrimPrefix(p, "default="))
+		}
 	}
-	return "unknown"
+	if fieldType == "AutoField" || fieldType == "BigAutoField" {
+		col.PrimaryKey = true
+	}
+
+	// Django names its relation targets by model, not by table. The model name
+	// is reported as written; Django's real table name depends on the app
+	// label, which is not knowable from the model file alone.
+	if target := djangoRelationTarget(args); target != "" {
+		switch fieldType {
+		case "ForeignKey":
+			addRelationship(table, target, "many_to_one")
+			col.ForeignKey = target
+		case "OneToOneField":
+			addRelationship(table, target, "one_to_one")
+			col.ForeignKey = target
+		case "ManyToManyField":
+			addRelationship(table, target, "many_to_many")
+		}
+	}
+
+	table.Columns = append(table.Columns, col)
 }
+
+// foreignKeyTarget extracts the table a ForeignKey points at.
+// ForeignKey('users.id') references table "users".
+func foreignKeyTarget(expr string) string {
+	if m := foreignKeyRe.FindStringSubmatch(expr); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// foreignKeyRef returns the full reference as written, "users.id".
+func foreignKeyRef(expr string) string {
+	start := strings.Index(expr, "ForeignKey")
+	if start < 0 {
+		return ""
+	}
+	args, _ := balancedArgs(expr[start+len("ForeignKey"):])
+	parts := splitArgs(args)
+	if len(parts) == 0 {
+		return ""
+	}
+	return strings.Trim(parts[0], `'"`)
+}
+
+func djangoRelationTarget(args string) string {
+	parts := splitArgs(args)
+	if len(parts) == 0 {
+		return ""
+	}
+	target := strings.Trim(parts[0], `'"`)
+	if target == "" || strings.Contains(target, "=") {
+		return ""
+	}
+	return target
+}
+
+func addRelationship(table *schema.Table, toTable, kind string) {
+	if toTable == "" {
+		return
+	}
+	for _, r := range table.Relationships {
+		if r.ToTable == toTable && r.Type == kind {
+			return
+		}
+	}
+	table.Relationships = append(table.Relationships, schema.Relationship{
+		ToTable: toTable,
+		Type:    kind,
+	})
+}
+
+func boolPtr(b bool) *bool { return &b }
 
 func djangoFieldType(fieldType string) string {
-	typeMap := map[string]string{
-		"Auto":       "AutoField",
-		"Integer":    "IntegerField",
-		"Char":       "CharField",
-		"Text":       "TextField",
-		"Boolean":    "BooleanField",
-		"Date":       "DateField",
-		"DateTime":   "DateTimeField",
-		"Float":      "FloatField",
-		"Decimal":    "DecimalField",
-		"ForeignKey": "ForeignKey",
+	// Django's own field classes already end in "Field"; the relation fields
+	// do not.
+	switch fieldType {
+	case "ForeignKey", "OneToOneField", "ManyToManyField":
+		return fieldType
 	}
-	if t, ok := typeMap[fieldType]; ok {
-		return t
+	if strings.HasSuffix(fieldType, "Field") {
+		return fieldType
 	}
-	return fieldType
+	return fieldType + "Field"
 }
 
 func shouldSkipDir(path string) bool {
 	base := filepath.Base(path)
-	skipDirs := []string{".git", "node_modules", "vendor", ".tinkit", "__pycache__", ".venv", "venv"}
+	skipDirs := []string{".git", "node_modules", "vendor", ".tinkit", "__pycache__", ".venv", "venv", "site-packages", "dist", "build"}
 	for _, d := range skipDirs {
 		if base == d {
 			return true
