@@ -32,11 +32,13 @@ func DefaultConfig() *TinkitConfig {
 }
 
 var ValidTopLevelKeys = []string{
-	"mode", "exclude", "stages", "security", "codeql", "concurrency",
+	"mode", "exclude", "stages", "security", "call_graph", "codeql", "concurrency",
 	"timeouts", "incremental", "custom_detectors",
 }
 
 var ValidSecurityKeys = []string{"rules"}
+
+var ValidCallGraphKeys = []string{"rules"}
 
 var ValidStagesKeys = []string{
 	"security", "secrets", "sca", "platforms", "db", "api", "call_graph",

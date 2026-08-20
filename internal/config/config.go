@@ -12,6 +12,7 @@ type TinkitConfig struct {
 	Exclude         []string          `yaml:"exclude"`
 	Stages          StagesConfig      `yaml:"stages"`
 	Security        SecurityConfig    `yaml:"security"`
+	CallGraph       CallGraphConfig   `yaml:"call_graph"`
 	CodeQL          CodeQLConfig      `yaml:"codeql"`
 	Concurrency     ConcurrencyConfig `yaml:"concurrency"`
 	Timeouts        TimeoutsConfig    `yaml:"timeouts"`
@@ -35,6 +36,16 @@ type SecurityConfig struct {
 	// ruleset over the network at scan time, which is convenient but not
 	// pinned; a repo that needs reproducible security output points this at a
 	// checked-in rules directory or a pinned git ref.
+	Rules string `yaml:"rules"`
+}
+
+// CallGraphConfig points at the ruleset that produces call-graph edges.
+type CallGraphConfig struct {
+	// Rules is passed to the engine's --config. Call-graph extraction reads
+	// from_function/to_function metadata that only purpose-written rules
+	// carry, so unlike security.rules there is no useful default: with no
+	// ruleset the stage reports not_applicable rather than running the engine
+	// over the whole repository to find nothing.
 	Rules string `yaml:"rules"`
 }
 

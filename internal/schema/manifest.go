@@ -31,6 +31,10 @@ type CategoryInfo struct {
 	GroupingConfidence string   `json:"grouping_confidence,omitempty"`
 	Shards             []string `json:"shards,omitempty"`
 	Index              string   `json:"index,omitempty"`
+	// DurationMS is how long this stage took. Without it a slow scan gives no
+	// clue which stage to configure away, and the run total says only that
+	// something was slow.
+	DurationMS int64 `json:"duration_ms,omitempty"`
 }
 
 // AllCategories is every category a manifest describes, in a fixed order.

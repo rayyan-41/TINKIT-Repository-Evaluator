@@ -31,7 +31,20 @@ type RunOptions struct {
 	// SecurityRules is the --config value for the SAST engine. Empty means
 	// DefaultSecurityRules.
 	SecurityRules string
+	// CallGraphRules is the ruleset for call-graph extraction. Empty means the
+	// stage cannot run: extraction reads from_function/to_function metadata
+	// that only purpose-written rules carry.
+	CallGraphRules string
+	// Mode is the run's analysis depth: auto, fast or complete.
+	Mode string
 }
+
+// FastMode reports whether this run skips the whole-repository analysis
+// engines. Section 5 defines fast as reduced analysis depth; in Tinkit that is
+// the SAST and call-graph stages, which are the only ones whose cost scales
+// with the size of the codebase rather than with the number of manifests,
+// models or routes in it.
+func (o RunOptions) FastMode() bool { return o.Mode == "fast" }
 
 // Tool resolves the executable to invoke for a tool name.
 //
@@ -61,6 +74,8 @@ func (o RunOptions) Tool(name string) string {
 }
 
 type CategoryResult struct {
+	// Duration is filled in by the registry, not by adapters.
+	Duration    time.Duration
 	Category    string
 	Status      schema.Status
 	Reason      string
@@ -113,6 +128,19 @@ func (o RunOptions) Lookup(name string) (string, bool) {
 		return path, true
 	}
 	return name, false
+}
+
+// SkippedForMode reports a stage that a run's mode deliberately left out.
+//
+// It is not_applicable rather than failed for the same reason a missing tool
+// is: the stage was never attempted. The reason names the mode, so nobody
+// reads a fast run's empty security section as "this repo is clean".
+func SkippedForMode(category, mode string) *CategoryResult {
+	return &CategoryResult{
+		Category: category,
+		Status:   schema.StatusNotApplicable,
+		Reason:   "skipped in " + mode + " mode; run with --mode complete to include it",
+	}
 }
 
 // ToolNotInstalled reports a stage that could not run because its tool is

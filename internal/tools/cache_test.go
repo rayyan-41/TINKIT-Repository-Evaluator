@@ -197,3 +197,46 @@ func writeVersionStub(t *testing.T, path, banner string) {
 		t.Fatal(err)
 	}
 }
+
+// The version cache must not let a swapped binary through. Probing is cached
+// against the file's size and mtime precisely so that a changed file is
+// re-probed; if that key were wrong, section 9's guarantee would hold only
+// until the first successful scan.
+func TestVerifyCache_CacheDoesNotHideASwap(t *testing.T) {
+	platform := DetectPlatform()
+	dir := t.TempDir()
+	binDir := GetBinDir(dir)
+	if err := os.MkdirAll(binDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	stub := filepath.Join(binDir, "rg"+platform.BinaryExt())
+	writeVersionStub(t, stub, "ripgrep 15.2.0")
+
+	lock := &config.TinkitLock{
+		Tools: map[string]config.ToolEntry{"ripgrep": {BinaryVersion: "15.2.0"}},
+	}
+
+	// First pass populates the cache.
+	if err := VerifyCache(dir, lock, platform); err != nil {
+		t.Fatalf("expected the matching binary to pass: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(binDir, versionCacheFile)); err != nil {
+		t.Fatalf("expected the version cache to be written: %v", err)
+	}
+
+	// Second pass is served from the cache and must still pass.
+	if err := VerifyCache(dir, lock, platform); err != nil {
+		t.Fatalf("expected the cached result to pass: %v", err)
+	}
+
+	// Now swap the binary for one reporting a different version.
+	writeVersionStub(t, stub, "ripgrep 9.9.9")
+	err := VerifyCache(dir, lock, platform)
+	if err == nil {
+		t.Fatal("expected the swap to be detected despite the cache")
+	}
+	if !strings.Contains(err.Error(), "9.9.9") {
+		t.Errorf("error should report the installed version, got: %v", err)
+	}
+}

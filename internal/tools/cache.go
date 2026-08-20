@@ -50,6 +50,8 @@ func VerifyCache(repoPath string, lock *config.TinkitLock, platform Platform) er
 	}
 
 	binDir := GetBinDir(repoPath)
+	cache := loadVersionCache(binDir)
+	defer cache.save()
 
 	names := make([]string, 0, len(lock.Tools))
 	for name := range lock.Tools {
@@ -77,7 +79,8 @@ func VerifyCache(repoPath string, lock *config.TinkitLock, platform Platform) er
 		binaryName := tool.BinaryName + platform.BinaryExt()
 		binaryPath := filepath.Join(binDir, binaryName)
 
-		if _, err := os.Stat(binaryPath); err != nil {
+		info, err := os.Stat(binaryPath)
+		if err != nil {
 			return fmt.Errorf("tool %s not found at %s (lockfile pins %s): run 'tinkit init' to install",
 				toolName, binaryPath, entry.BinaryVersion)
 		}
@@ -85,7 +88,19 @@ func VerifyCache(repoPath string, lock *config.TinkitLock, platform Platform) er
 		// Ask the binary itself. Comparing the lockfile against the catalog
 		// constant -- what this used to do -- cannot detect the case §9 is
 		// about, namely an installed binary that is not the pinned one.
-		installed, ok := InstalledVersion(binaryPath)
+		//
+		// The answer is cached against the file's size and mtime, because
+		// asking is expensive: checkov takes about 21 seconds to print its own
+		// version, and probing the toolkit cost more than half a minute at the
+		// start of every scan. A binary that changed cannot match its cached
+		// stat and is re-probed.
+		installed, ok := cache.lookup(binaryPath, info)
+		if !ok {
+			installed, ok = InstalledVersion(binaryPath)
+			if ok {
+				cache.store(binaryPath, info, installed)
+			}
+		}
 		if !ok {
 			// Some builds report no parseable version. Refusing to scan over
 			// that would be worse than proceeding, so it is surfaced as a

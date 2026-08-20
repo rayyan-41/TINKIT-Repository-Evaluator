@@ -31,6 +31,10 @@ func (a *SemgrepAdapter) IsApplicable(check *schema.TinkitCheck) bool {
 }
 
 func (a *SemgrepAdapter) Run(ctx context.Context, repoPath string, opts RunOptions) (*CategoryResult, error) {
+	if opts.FastMode() {
+		return SkippedForMode("security", opts.Mode), nil
+	}
+
 	bin, engine, installed := lookupSemgrepEngine(opts)
 	if !installed {
 		return ToolNotInstalled("security", "opengrep", tools.InstallHint("opengrep")), nil

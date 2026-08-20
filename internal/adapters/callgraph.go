@@ -29,6 +29,25 @@ func (a *CallGraphAdapter) IsApplicable(check *schema.TinkitCheck) bool {
 }
 
 func (a *CallGraphAdapter) Run(ctx context.Context, repoPath string, opts RunOptions) (*CategoryResult, error) {
+	if opts.FastMode() {
+		return SkippedForMode("call_graph", opts.Mode), nil
+	}
+
+	// Extraction reads from_function/to_function metadata off each match, which
+	// only purpose-written call-graph rules carry. The generic security ruleset
+	// has none, so this stage used to run the whole SAST engine over the entire
+	// repository a second time -- with the same arguments as the security stage
+	// that had just finished -- and report succeeded_empty from it. That was the
+	// single most expensive thing in a scan and it could not, even in principle,
+	// produce an edge.
+	if opts.CallGraphRules == "" {
+		return &CategoryResult{
+			Category: "call_graph",
+			Status:   schema.StatusNotApplicable,
+			Reason:   "no call-graph ruleset configured (set call_graph.rules in tinkit.config)",
+		}, nil
+	}
+
 	if _, _, installed := lookupSemgrepEngine(opts); !installed {
 		return ToolNotInstalled("call_graph", "opengrep", tools.InstallHint("opengrep")), nil
 	}
@@ -73,7 +92,7 @@ type semgrepCallResult struct {
 
 func extractCallGraph(ctx context.Context, repoPath string, opts RunOptions) ([]schema.CallEdge, []string, error) {
 	bin, _, _ := lookupSemgrepEngine(opts)
-	cmd := exec.CommandContext(ctx, bin, semgrepScanArgs(repoPath, opts, opts.SecurityRules)...)
+	cmd := exec.CommandContext(ctx, bin, semgrepScanArgs(repoPath, opts, opts.CallGraphRules)...)
 	output, err := cmd.Output()
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {

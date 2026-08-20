@@ -50,6 +50,8 @@ func RunScan(repoPath string, check *schema.TinkitCheck, lock *config.TinkitLock
 		ExcludePatterns: pathfilter.EffectiveExcludes(cfg.Exclude),
 		StageTimeout:    time.Duration(cfg.Timeouts.PerStageSeconds) * time.Second,
 		SecurityRules:   cfg.Security.Rules,
+		CallGraphRules:  cfg.CallGraph.Rules,
+		Mode:            cfg.Mode,
 		BinDir:          tools.GetBinDir(absPath),
 	}
 
@@ -150,9 +152,10 @@ func buildManifest(check *schema.TinkitCheck, cfg *config.TinkitConfig, results 
 
 	for cat, result := range results {
 		info := schema.CategoryInfo{
-			Status: result.Status,
-			Path:   fmt.Sprintf(".tinkit/latest/%s.json", cat),
-			Reason: result.Reason,
+			Status:     result.Status,
+			Path:       fmt.Sprintf(".tinkit/latest/%s.json", cat),
+			Reason:     result.Reason,
+			DurationMS: result.Duration.Milliseconds(),
 		}
 
 		switch cat {

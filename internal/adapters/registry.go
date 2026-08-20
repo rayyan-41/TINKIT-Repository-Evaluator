@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/rayyan-41/Tinkit/internal/schema"
 )
@@ -57,7 +58,11 @@ func (r *Registry) RunAll(ctx context.Context, check *schema.TinkitCheck, repoPa
 				defer cancel()
 			}
 
+			started := time.Now()
 			result, err := a.Run(stageCtx, repoPath, opts)
+			if result != nil {
+				result.Duration = time.Since(started)
+			}
 			if err != nil {
 				errCh <- fmt.Errorf("adapter %s failed: %w", a.Name(), err)
 				return
