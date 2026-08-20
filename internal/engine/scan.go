@@ -51,7 +51,7 @@ func RunScan(repoPath string, check *schema.TinkitCheck, lock *config.TinkitLock
 	}
 
 	opts := adapters.RunOptions{
-		ExcludePatterns: cfg.Exclude,
+		ExcludePatterns: adapters.EffectiveExcludes(cfg.Exclude),
 		BinDir:          tools.GetBinDir(absPath),
 	}
 

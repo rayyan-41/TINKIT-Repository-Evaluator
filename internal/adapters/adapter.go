@@ -2,9 +2,12 @@ package adapters
 
 import (
 	"context"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/rayyan-41/Tinkit/internal/schema"
 )
@@ -64,3 +67,24 @@ type CategoryResult struct {
 	Schemas     []schema.TableSchema
 	EntryPoints []string
 }
+
+// commandFailureReason builds a diagnosable reason string from a failed tool
+// invocation. exec.ExitError stringifies to just "exit status 127", which tells
+// a user nothing; the tool's own stderr is what explains the failure.
+func commandFailureReason(err error) string {
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		stderr := strings.TrimSpace(string(exitErr.Stderr))
+		if stderr != "" {
+			// Tools can be verbose on the way down; the tail carries the cause.
+			lines := strings.Split(stderr, "\n")
+			if len(lines) > maxStderrLines {
+				lines = lines[len(lines)-maxStderrLines:]
+			}
+			return err.Error() + ": " + strings.TrimSpace(strings.Join(lines, "\n"))
+		}
+	}
+	return err.Error()
+}
+
+const maxStderrLines = 5

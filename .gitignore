@@ -3,3 +3,6 @@ dist/
 /tinkit
 /tinkit.exe
 .tinkit/
+tinkit.check.json
+/tinkit.lock
+/tinkit.config
