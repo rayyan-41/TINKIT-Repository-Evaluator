@@ -57,12 +57,12 @@ var (
 	// than "app" specifically is what catches FastAPI's idiomatic APIRouter
 	// pattern (@router.post(...)) -- the project's own fixture-python-fastapi
 	// uses it, and every one of its endpoints was previously missed.
-	fastapiRouteRe = regexp.MustCompile(`@\w+\.(get|post|put|delete|patch)\(\s*["']([^"']+)["']`)
-	flaskRouteRe   = regexp.MustCompile(`@\w+\.route\(\s*["']([^"']+)["'].*methods\s*=\s*\[["'](\w+)["']\]`)
-	djangoUrlRe    = regexp.MustCompile(`path\(\s*["']([^"']+)["']`)
-	expressRouteRe = regexp.MustCompile(`\b(?:app|router)\.(get|post|put|delete|patch)\(\s*["']([^"']+)["']`)
+	fastapiRouteRe  = regexp.MustCompile(`@\w+\.(get|post|put|delete|patch)\(\s*["']([^"']+)["']`)
+	flaskRouteRe    = regexp.MustCompile(`@\w+\.route\(\s*["']([^"']+)["'].*methods\s*=\s*\[["'](\w+)["']\]`)
+	djangoUrlRe     = regexp.MustCompile(`path\(\s*["']([^"']+)["']`)
+	expressRouteRe  = regexp.MustCompile(`\b(?:app|router)\.(get|post|put|delete|patch)\(\s*["']([^"']+)["']`)
 	springMappingRe = regexp.MustCompile(`@(Get|Post|Put|Delete|Patch|Request)Mapping\(\s*["']([^"']+)["']`)
-	railsRouteRe   = regexp.MustCompile(`^\s+(get|post|put|delete|patch)\s+["']([^"']+)["']`)
+	railsRouteRe    = regexp.MustCompile(`^\s+(get|post|put|delete|patch)\s+["']([^"']+)["']`)
 )
 
 // routeExtractorsFor returns the patterns that apply to a given source file.

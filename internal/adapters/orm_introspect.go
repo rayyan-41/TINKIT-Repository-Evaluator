@@ -173,15 +173,15 @@ func extractColumnType(typeStr string) string {
 
 func djangoFieldType(fieldType string) string {
 	typeMap := map[string]string{
-		"Auto":     "AutoField",
-		"Integer":  "IntegerField",
-		"Char":     "CharField",
-		"Text":     "TextField",
-		"Boolean":  "BooleanField",
-		"Date":     "DateField",
-		"DateTime": "DateTimeField",
-		"Float":    "FloatField",
-		"Decimal":  "DecimalField",
+		"Auto":       "AutoField",
+		"Integer":    "IntegerField",
+		"Char":       "CharField",
+		"Text":       "TextField",
+		"Boolean":    "BooleanField",
+		"Date":       "DateField",
+		"DateTime":   "DateTimeField",
+		"Float":      "FloatField",
+		"Decimal":    "DecimalField",
 		"ForeignKey": "ForeignKey",
 	}
 	if t, ok := typeMap[fieldType]; ok {
