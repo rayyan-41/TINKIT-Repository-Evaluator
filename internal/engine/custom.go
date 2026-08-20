@@ -7,6 +7,7 @@ import (
 	"regexp"
 
 	"github.com/rayyan-41/Tinkit/internal/config"
+	"github.com/rayyan-41/Tinkit/internal/pathfilter"
 	"github.com/rayyan-41/Tinkit/internal/schema"
 )
 
@@ -17,11 +18,11 @@ type CustomDetectorResult struct {
 	Signals  []string
 }
 
-func RunCustomDetectors(repoPath string, detectors []config.CustomDetector) []CustomDetectorResult {
+func RunCustomDetectors(repoPath string, detectors []config.CustomDetector, excluder *pathfilter.Excluder) []CustomDetectorResult {
 	var results []CustomDetectorResult
 
 	for _, d := range detectors {
-		matched, signals := evaluateCustomDetector(repoPath, d)
+		matched, signals := evaluateCustomDetector(repoPath, d, excluder)
 		results = append(results, CustomDetectorResult{
 			Name:     d.Name,
 			Category: d.Category,
@@ -33,7 +34,7 @@ func RunCustomDetectors(repoPath string, detectors []config.CustomDetector) []Cu
 	return results
 }
 
-func evaluateCustomDetector(repoPath string, d config.CustomDetector) (bool, []string) {
+func evaluateCustomDetector(repoPath string, d config.CustomDetector, excluder *pathfilter.Excluder) (bool, []string) {
 	re, err := regexp.Compile(d.GrepPattern)
 	if err != nil {
 		return false, nil
@@ -44,29 +45,15 @@ func evaluateCustomDetector(repoPath string, d config.CustomDetector) (bool, []s
 
 	switch d.MatchType {
 	case "filename_stem":
-		filepath.Walk(repoPath, func(path string, info os.FileInfo, err error) error {
-			if err != nil || info.IsDir() {
-				return nil
-			}
-			if shouldSkipDir(filepath.Dir(path)) {
-				return filepath.SkipDir
-			}
-			base := info.Name()
-			if re.MatchString(base) {
+		walkRepo(repoPath, excluder, func(relPath, path string, info os.FileInfo) error {
+			if re.MatchString(info.Name()) {
 				matched = true
-				relPath, _ := filepath.Rel(repoPath, path)
 				signals = append(signals, "filename matched: "+relPath)
 			}
 			return nil
 		})
 	case "file_content":
-		filepath.Walk(repoPath, func(path string, info os.FileInfo, err error) error {
-			if err != nil || info.IsDir() {
-				return nil
-			}
-			if shouldSkipDir(filepath.Dir(path)) {
-				return filepath.SkipDir
-			}
+		walkRepo(repoPath, excluder, func(relPath, path string, info os.FileInfo) error {
 			if !isTextFile(path) {
 				return nil
 			}

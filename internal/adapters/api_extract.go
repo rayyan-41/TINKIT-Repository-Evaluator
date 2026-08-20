@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/rayyan-41/Tinkit/internal/pathfilter"
 	"github.com/rayyan-41/Tinkit/internal/schema"
 )
 
@@ -31,7 +32,7 @@ func (a *APIExtractAdapter) IsApplicable(check *schema.TinkitCheck) bool {
 }
 
 func (a *APIExtractAdapter) Run(ctx context.Context, repoPath string, opts RunOptions) (*CategoryResult, error) {
-	endpoints, err := extractEndpoints(repoPath)
+	endpoints, err := extractEndpoints(repoPath, pathfilter.NewExcluder(opts.ExcludePatterns))
 	if err != nil {
 		return &CategoryResult{
 			Category: "api",
@@ -94,15 +95,28 @@ func appliesTo(kinds []string, kind string) bool {
 	return false
 }
 
-func extractEndpoints(repoPath string) ([]schema.Endpoint, error) {
+func extractEndpoints(repoPath string, excluder *pathfilter.Excluder) ([]schema.Endpoint, error) {
 	var endpoints []schema.Endpoint
 
 	err := filepath.Walk(repoPath, func(path string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() {
+		if err != nil {
 			return nil
 		}
-		if shouldSkipDir(filepath.Dir(path)) {
-			return filepath.SkipDir
+
+		rel, relErr := filepath.Rel(repoPath, path)
+		if relErr != nil {
+			return nil
+		}
+		rel = filepath.ToSlash(rel)
+
+		if info.IsDir() {
+			if rel != "." && (shouldSkipDir(path) || excluder.Matches(rel)) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if excluder.Matches(rel) {
+			return nil
 		}
 
 		ext := filepath.Ext(path)

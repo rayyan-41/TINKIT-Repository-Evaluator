@@ -223,13 +223,13 @@ func endpointsToFindings(endpoints []schema.Endpoint) []schema.Finding {
 	findings := make([]schema.Finding, len(endpoints))
 	for i, ep := range endpoints {
 		findings[i] = schema.Finding{
-			ID:        schema.ComputeFindingID("api", "endpoint", ep.Method+":"+ep.Path, ep.File, ep.Handler),
+			ID:         schema.ComputeFindingID("api", "endpoint", ep.Method+":"+ep.Path, ep.File, ep.Handler),
 			SourceTool: "endpoint",
-			RuleID:    ep.Method + " " + ep.Path,
-			File:      ep.File,
-			LineStart: 0,
-			LineEnd:   0,
-			Message:   ep.Handler,
+			RuleID:     ep.Method + " " + ep.Path,
+			File:       ep.File,
+			LineStart:  0,
+			LineEnd:    0,
+			Message:    ep.Handler,
 		}
 	}
 	return findings

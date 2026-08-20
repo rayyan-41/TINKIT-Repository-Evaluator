@@ -21,9 +21,11 @@ func (d *RuleDetector) Category() string {
 	return d.rule.Category
 }
 
-func (d *RuleDetector) Detect(repoPath string) (DetectionResult, error) {
-	evaluator := NewSignalEvaluator(repoPath)
+func (d *RuleDetector) Signals() []rules.Signal {
+	return d.rule.Signals
+}
 
+func (d *RuleDetector) Detect(evaluator *SignalEvaluator) (DetectionResult, error) {
 	var totalWeight float64
 	var matchedWeight float64
 	var signals []string

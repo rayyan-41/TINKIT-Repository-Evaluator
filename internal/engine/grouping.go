@@ -209,4 +209,3 @@ func groupFindingsByPagination(findings []schema.Finding) map[string][]schema.Fi
 	}
 	return groups
 }
-

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/rayyan-41/Tinkit/internal/pathfilter"
 )
 
 func TestORMIntrospectAdapter_Properties(t *testing.T) {
@@ -263,7 +265,7 @@ func TestExtractDBSchemas(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	schemas, err := extractDBSchemas(dir, NewExcluder(EffectiveExcludes([]string{"vendor/"})))
+	schemas, err := extractDBSchemas(dir, pathfilter.NewExcluder(pathfilter.EffectiveExcludes([]string{"vendor/"})))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

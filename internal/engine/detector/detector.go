@@ -1,11 +1,20 @@
 package detector
 
-import "github.com/rayyan-41/Tinkit/internal/schema"
+import (
+	"github.com/rayyan-41/Tinkit/internal/engine/detector/rules"
+	"github.com/rayyan-41/Tinkit/internal/schema"
+)
 
 type Detector interface {
 	Name() string
 	Category() string
-	Detect(repoPath string) (DetectionResult, error)
+	// Signals is what the detector will ask about, declared up front so the
+	// registry can answer every rule's content patterns in one pass over the
+	// repository instead of one pass per pattern.
+	Signals() []rules.Signal
+	// Detect evaluates against a shared, already-indexed evaluator rather than
+	// building its own from a path.
+	Detect(e *SignalEvaluator) (DetectionResult, error)
 }
 
 type DetectionResult struct {

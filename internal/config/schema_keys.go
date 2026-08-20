@@ -23,8 +23,8 @@ func (k *keySpec) validKeys() []string {
 var configKeySpec = &keySpec{
 	valid: ValidTopLevelKeys,
 	children: map[string]*keySpec{
-		"stages": {valid: ValidStagesKeys},
-		"codeql": {valid: ValidCodeQLKeys},
+		"stages":      {valid: ValidStagesKeys},
+		"codeql":      {valid: ValidCodeQLKeys},
 		"concurrency": {valid: ValidConcurrencyKeys},
 		"timeouts":    {valid: ValidTimeoutsKeys},
 		"incremental": {valid: ValidIncrementalKeys},

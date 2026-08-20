@@ -14,7 +14,7 @@ func TestClassifyStructure_DomainOrganized(t *testing.T) {
 	os.MkdirAll(filepath.Join(dir, "payments"), 0755)
 	os.MkdirAll(filepath.Join(dir, "users"), 0755)
 
-	result := ClassifyStructure(dir)
+	result := ClassifyStructure(dir, repoExcluder(nil))
 	if result.Style != schema.StyleDomainOrganized {
 		t.Errorf("expected domain_organized, got %s", result.Style)
 	}
@@ -30,7 +30,7 @@ func TestClassifyStructure_LayerOrganized(t *testing.T) {
 	os.MkdirAll(filepath.Join(dir, "models"), 0755)
 	os.MkdirAll(filepath.Join(dir, "views"), 0755)
 
-	result := ClassifyStructure(dir)
+	result := ClassifyStructure(dir, repoExcluder(nil))
 	if result.Style != schema.StyleLayerOrganized {
 		t.Errorf("expected layer_organized, got %s", result.Style)
 	}
@@ -45,7 +45,7 @@ func TestClassifyStructure_Hybrid(t *testing.T) {
 	os.MkdirAll(filepath.Join(dir, "controllers"), 0755)
 	os.MkdirAll(filepath.Join(dir, "services"), 0755)
 
-	result := ClassifyStructure(dir)
+	result := ClassifyStructure(dir, repoExcluder(nil))
 	if result.Style != schema.StyleHybrid {
 		t.Errorf("expected hybrid, got %s", result.Style)
 	}
@@ -56,7 +56,7 @@ func TestClassifyStructure_Flat(t *testing.T) {
 	os.MkdirAll(filepath.Join(dir, "src"), 0755)
 	os.MkdirAll(filepath.Join(dir, "lib"), 0755)
 
-	result := ClassifyStructure(dir)
+	result := ClassifyStructure(dir, repoExcluder(nil))
 	if result.Style != schema.StyleFlat {
 		t.Errorf("expected flat, got %s", result.Style)
 	}
@@ -64,7 +64,7 @@ func TestClassifyStructure_Flat(t *testing.T) {
 
 func TestClassifyStructure_EmptyRepo(t *testing.T) {
 	dir := t.TempDir()
-	result := ClassifyStructure(dir)
+	result := ClassifyStructure(dir, repoExcluder(nil))
 	if result.Style != schema.StyleFlat {
 		t.Errorf("expected flat for empty repo, got %s", result.Style)
 	}
@@ -77,7 +77,7 @@ func TestClusterByFilenameStem(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "controllers", "auth_controller.py"), []byte(""), 0644)
 	os.WriteFile(filepath.Join(dir, "services", "auth_service.py"), []byte(""), 0644)
 
-	clusters := ClusterByFilenameStem(dir)
+	clusters := ClusterByFilenameStem(dir, repoExcluder(nil))
 	found := false
 	for _, c := range clusters {
 		if c.Stem == "auth" {

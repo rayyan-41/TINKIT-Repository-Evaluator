@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/rayyan-41/Tinkit/internal/schema"
 )
@@ -24,6 +25,9 @@ type RunOptions struct {
 	// BinDir is the tool cache `tinkit init` populates (.tinkit/bin). Adapters
 	// resolve their tool through it before falling back to PATH.
 	BinDir string
+	// StageTimeout is the budget for one stage, from timeouts.per_stage_seconds.
+	// Zero means no limit.
+	StageTimeout time.Duration
 }
 
 // Tool resolves the executable to invoke for a tool name.

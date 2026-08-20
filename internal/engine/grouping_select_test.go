@@ -151,12 +151,12 @@ func TestSelectCallGraphGrouping(t *testing.T) {
 // fails across platforms.
 func TestTopLevelDir_NormalizesSeparators(t *testing.T) {
 	cases := map[string]string{
-		"auth/routes.py":          "auth",
-		`auth\routes.py`:          "auth",
-		"src/auth/routes.py":      "src",
-		`src\auth\routes.py`:      "src",
-		"main.py":                 "other",
-		"":                        "other",
+		"auth/routes.py":     "auth",
+		`auth\routes.py`:     "auth",
+		"src/auth/routes.py": "src",
+		`src\auth\routes.py`: "src",
+		"main.py":            "other",
+		"":                   "other",
 	}
 	for in, want := range cases {
 		if got := topLevelDir(in); got != want {

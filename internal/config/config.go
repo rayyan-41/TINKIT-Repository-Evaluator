@@ -8,14 +8,14 @@ import (
 )
 
 type TinkitConfig struct {
-	Mode             string           `yaml:"mode"`
-	Exclude          []string         `yaml:"exclude"`
-	Stages           StagesConfig     `yaml:"stages"`
-	CodeQL           CodeQLConfig     `yaml:"codeql"`
-	Concurrency      ConcurrencyConfig `yaml:"concurrency"`
-	Timeouts         TimeoutsConfig   `yaml:"timeouts"`
-	Incremental      IncrementalConfig `yaml:"incremental"`
-	CustomDetectors  []CustomDetector `yaml:"custom_detectors"`
+	Mode            string            `yaml:"mode"`
+	Exclude         []string          `yaml:"exclude"`
+	Stages          StagesConfig      `yaml:"stages"`
+	CodeQL          CodeQLConfig      `yaml:"codeql"`
+	Concurrency     ConcurrencyConfig `yaml:"concurrency"`
+	Timeouts        TimeoutsConfig    `yaml:"timeouts"`
+	Incremental     IncrementalConfig `yaml:"incremental"`
+	CustomDetectors []CustomDetector  `yaml:"custom_detectors"`
 }
 
 type StagesConfig struct {

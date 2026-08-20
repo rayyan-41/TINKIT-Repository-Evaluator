@@ -1,6 +1,7 @@
 package detector
 
 import (
+	"github.com/rayyan-41/Tinkit/internal/engine/detector/rules"
 	"github.com/rayyan-41/Tinkit/internal/schema"
 )
 
@@ -12,10 +13,21 @@ func NewRegistry(detectors []Detector) *Registry {
 	return &Registry{detectors: detectors}
 }
 
-func (r *Registry) RunAll(repoPath string) (map[string]DetectionResult, error) {
+// RunAll evaluates every detector against one shared evaluator. Gathering the
+// signals first means the repository is indexed once and its text files read
+// once, rather than once per rule per pattern.
+func (r *Registry) RunAll(repoPath string, excludes []string) (map[string]DetectionResult, error) {
+	evaluator := NewSignalEvaluatorWithExcludes(repoPath, excludes)
+
+	var signals []rules.Signal
+	for _, d := range r.detectors {
+		signals = append(signals, d.Signals()...)
+	}
+	evaluator.Prescan(signals)
+
 	results := make(map[string]DetectionResult)
 	for _, d := range r.detectors {
-		result, err := d.Detect(repoPath)
+		result, err := d.Detect(evaluator)
 		if err != nil {
 			return nil, err
 		}

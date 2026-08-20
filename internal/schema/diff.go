@@ -1,9 +1,9 @@
 package schema
 
 type TinkitDiff struct {
-	TinkitSchemaVersion string         `json:"tinkit_schema_version"`
-	Compared            DiffCompared   `json:"compared"`
-	Summary             DiffSummary    `json:"summary"`
+	TinkitSchemaVersion string                  `json:"tinkit_schema_version"`
+	Compared            DiffCompared            `json:"compared"`
+	Summary             DiffSummary             `json:"summary"`
 	Categories          map[string]DiffCategory `json:"categories"`
 }
 
@@ -20,14 +20,14 @@ type DiffSummary struct {
 }
 
 type DiffCategory struct {
-	New       []Finding      `json:"new"`
-	Resolved  []Finding      `json:"resolved"`
-	Modified  []DiffModified `json:"modified"`
-	Shards    map[string]DiffCategory `json:"shards,omitempty"`
+	New      []Finding               `json:"new"`
+	Resolved []Finding               `json:"resolved"`
+	Modified []DiffModified          `json:"modified"`
+	Shards   map[string]DiffCategory `json:"shards,omitempty"`
 }
 
 type DiffModified struct {
-	ID     string          `json:"id"`
-	Before Finding         `json:"before"`
-	After  Finding         `json:"after"`
+	ID     string  `json:"id"`
+	Before Finding `json:"before"`
+	After  Finding `json:"after"`
 }

@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/rayyan-41/Tinkit/internal/pathfilter"
 	"github.com/rayyan-41/Tinkit/internal/schema"
 )
 
@@ -31,7 +32,7 @@ func (a *ORMIntrospectAdapter) IsApplicable(check *schema.TinkitCheck) bool {
 }
 
 func (a *ORMIntrospectAdapter) Run(ctx context.Context, repoPath string, opts RunOptions) (*CategoryResult, error) {
-	schemas, err := extractDBSchemas(repoPath, NewExcluder(opts.ExcludePatterns))
+	schemas, err := extractDBSchemas(repoPath, pathfilter.NewExcluder(opts.ExcludePatterns))
 	if err != nil {
 		return &CategoryResult{
 			Category: "database",
@@ -52,7 +53,7 @@ func (a *ORMIntrospectAdapter) Run(ctx context.Context, repoPath string, opts Ru
 	}, nil
 }
 
-func extractDBSchemas(repoPath string, excluder *Excluder) ([]schema.TableSchema, error) {
+func extractDBSchemas(repoPath string, excluder *pathfilter.Excluder) ([]schema.TableSchema, error) {
 	var schemas []schema.TableSchema
 
 	err := filepath.Walk(repoPath, func(path string, info os.FileInfo, err error) error {

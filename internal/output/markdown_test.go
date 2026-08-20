@@ -10,7 +10,7 @@ import (
 func TestRenderManifestMarkdown_Deterministic(t *testing.T) {
 	m := &schema.TinkitManifest{
 		TinkitSchemaVersion: schema.TinkitSchemaVersion,
-		Run: schema.RunInfo{RunNumber: 1, CommitSHA: "abc123", Branch: "main", Mode: "complete", DurationSecs: 60},
+		Run:                 schema.RunInfo{RunNumber: 1, CommitSHA: "abc123", Branch: "main", Mode: "complete", DurationSecs: 60},
 		Categories: map[string]schema.CategoryInfo{
 			"security": {Status: schema.StatusSucceeded, TotalFindings: 5, Path: ".tinkit/latest/security.json"},
 		},
@@ -26,7 +26,7 @@ func TestRenderManifestMarkdown_Deterministic(t *testing.T) {
 func TestRenderManifestMarkdown_ContainsCategories(t *testing.T) {
 	m := &schema.TinkitManifest{
 		TinkitSchemaVersion: schema.TinkitSchemaVersion,
-		Run: schema.RunInfo{RunNumber: 1, CommitSHA: "abc", Branch: "main", Mode: "complete"},
+		Run:                 schema.RunInfo{RunNumber: 1, CommitSHA: "abc", Branch: "main", Mode: "complete"},
 		Categories: map[string]schema.CategoryInfo{
 			"security": {Status: schema.StatusSucceeded, TotalFindings: 3, Path: "security.json"},
 			"api":      {Status: schema.StatusSucceeded, TotalEndpoints: 10, GroupedBy: "route_prefix", Path: "api/_index.json"},

@@ -3,10 +3,10 @@ package schema
 type Status string
 
 const (
-	StatusNotApplicable Status = "not_applicable"
+	StatusNotApplicable  Status = "not_applicable"
 	StatusSucceededEmpty Status = "succeeded_empty"
-	StatusSucceeded     Status = "succeeded"
-	StatusFailed        Status = "failed"
+	StatusSucceeded      Status = "succeeded"
+	StatusFailed         Status = "failed"
 )
 
 type Confidence string
@@ -20,10 +20,10 @@ const (
 type GroupingStrategy string
 
 const (
-	GroupByRoutePrefix      GroupingStrategy = "route_prefix"
-	GroupByDirectoryPrefix  GroupingStrategy = "directory_prefix"
-	GroupByFilenameStem     GroupingStrategy = "filename_stem_cluster"
-	GroupBySizePagination   GroupingStrategy = "size_pagination"
+	GroupByRoutePrefix     GroupingStrategy = "route_prefix"
+	GroupByDirectoryPrefix GroupingStrategy = "directory_prefix"
+	GroupByFilenameStem    GroupingStrategy = "filename_stem_cluster"
+	GroupBySizePagination  GroupingStrategy = "size_pagination"
 )
 
 type CodeOrgStyle string

@@ -8,9 +8,9 @@ import (
 )
 
 type TinkitLock struct {
-	LockSchemaVersion string                  `yaml:"lock_schema_version"`
-	TinkitCLIVersion  string                  `yaml:"tinkit_cli_version"`
-	Tools             map[string]ToolEntry    `yaml:"tools"`
+	LockSchemaVersion string               `yaml:"lock_schema_version"`
+	TinkitCLIVersion  string               `yaml:"tinkit_cli_version"`
+	Tools             map[string]ToolEntry `yaml:"tools"`
 }
 
 type ToolEntry struct {

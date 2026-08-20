@@ -1,9 +1,9 @@
 package rules
 
 type DetectorRule struct {
-	Name               string             `yaml:"name"`
-	Category           string             `yaml:"category"`
-	Signals            []Signal           `yaml:"signals"`
+	Name                string              `yaml:"name"`
+	Category            string              `yaml:"category"`
+	Signals             []Signal            `yaml:"signals"`
 	ConfidenceThreshold ConfidenceThreshold `yaml:"confidence_threshold"`
 }
 

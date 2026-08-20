@@ -8,15 +8,182 @@ import (
 	"strings"
 
 	"github.com/rayyan-41/Tinkit/internal/engine/detector/rules"
+	"github.com/rayyan-41/Tinkit/internal/pathfilter"
 )
 
+// SignalEvaluator answers detector signals against a repository.
+//
+// It indexes the tree once and content-matches every pattern in a single pass.
+// Previously each signal walked the whole repo itself: with ~30 rules averaging
+// three signals each, `check` traversed the tree ninety times and re-read every
+// text file once per content pattern. On a fixture that is invisible; on a
+// large repo it is the dominant cost of the command the design doc requires to
+// finish in seconds.
+//
+// None of those walks consulted the user's exclude patterns either, so
+// node_modules and vendor were indexed and read no matter what the config said.
 type SignalEvaluator struct {
 	repoPath string
-	fileList []string
+	excluder *pathfilter.Excluder
+
+	indexed bool
+	files   []indexedFile
+	dirs    map[string]bool
+	exts    map[string]bool
+	bases   map[string]bool
+
+	// contentHits records, per pattern, whether a prescan found it. A pattern
+	// absent from the map has not been prescanned and is evaluated on demand.
+	contentHits map[string]bool
+}
+
+type indexedFile struct {
+	// rel is the repo-relative path in forward-slash form.
+	rel  string
+	path string
+	text bool
 }
 
 func NewSignalEvaluator(repoPath string) *SignalEvaluator {
-	return &SignalEvaluator{repoPath: repoPath}
+	return NewSignalEvaluatorWithExcludes(repoPath, nil)
+}
+
+// NewSignalEvaluatorWithExcludes builds an evaluator that honours the repo's
+// configured exclude patterns alongside Tinkit's own always-excluded dirs.
+func NewSignalEvaluatorWithExcludes(repoPath string, excludes []string) *SignalEvaluator {
+	return &SignalEvaluator{
+		repoPath:    repoPath,
+		excluder:    pathfilter.NewExcluder(pathfilter.EffectiveExcludes(excludes)),
+		contentHits: map[string]bool{},
+	}
+}
+
+// index walks the repository once, recording what every signal type needs.
+func (e *SignalEvaluator) index() {
+	if e.indexed {
+		return
+	}
+	e.indexed = true
+	e.dirs = map[string]bool{}
+	e.exts = map[string]bool{}
+	e.bases = map[string]bool{}
+
+	filepath.Walk(e.repoPath, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			// An unreadable entry is skipped, not fatal.
+			return nil
+		}
+
+		rel, relErr := filepath.Rel(e.repoPath, path)
+		if relErr != nil {
+			return nil
+		}
+		rel = filepath.ToSlash(rel)
+
+		if info.IsDir() {
+			if rel == "." {
+				return nil
+			}
+			if shouldSkipDir(path) || e.excluder.Matches(rel) {
+				return filepath.SkipDir
+			}
+			e.dirs[info.Name()] = true
+			return nil
+		}
+
+		if e.excluder.Matches(rel) {
+			return nil
+		}
+
+		e.files = append(e.files, indexedFile{rel: rel, path: path, text: isTextFile(path)})
+		e.bases[info.Name()] = true
+		if ext := filepath.Ext(path); ext != "" {
+			e.exts[ext] = true
+		}
+		return nil
+	})
+}
+
+// Prescan evaluates every content signal in one pass over the repository's text
+// files, so the tree is read once regardless of how many rules ask about it.
+func (e *SignalEvaluator) Prescan(signals []rules.Signal) {
+	e.index()
+
+	type matcher struct {
+		pattern string
+		re      *regexp.Regexp
+	}
+
+	var matchers []matcher
+	seen := map[string]bool{}
+	for _, sig := range signals {
+		if sig.Type != "file_content_pattern" && sig.Type != "file_content_regex" {
+			continue
+		}
+		if seen[sig.Pattern] {
+			continue
+		}
+		seen[sig.Pattern] = true
+
+		m := matcher{pattern: sig.Pattern}
+		if sig.Type == "file_content_regex" {
+			re, err := regexp.Compile(sig.Pattern)
+			if err != nil {
+				// An uncompilable rule pattern matches nothing rather than
+				// failing the run.
+				e.contentHits[sig.Pattern] = false
+				continue
+			}
+			m.re = re
+		}
+		matchers = append(matchers, m)
+		e.contentHits[sig.Pattern] = false
+	}
+
+	if len(matchers) == 0 {
+		return
+	}
+
+	remaining := len(matchers)
+	for _, f := range e.files {
+		if remaining == 0 {
+			break
+		}
+		if !f.text {
+			continue
+		}
+
+		file, err := os.Open(f.path)
+		if err != nil {
+			continue
+		}
+
+		scanner := bufio.NewScanner(file)
+		scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+		for scanner.Scan() {
+			line := scanner.Text()
+			for i := range matchers {
+				m := &matchers[i]
+				if m.pattern == "" || e.contentHits[m.pattern] {
+					continue
+				}
+				hit := false
+				if m.re != nil {
+					hit = m.re.MatchString(line)
+				} else {
+					hit = strings.Contains(line, m.pattern)
+				}
+				if hit {
+					e.contentHits[m.pattern] = true
+					remaining--
+				}
+			}
+			if remaining == 0 {
+				break
+			}
+		}
+		file.Close()
+	}
 }
 
 func (e *SignalEvaluator) EvaluateSignal(sig rules.Signal) (bool, string, error) {
@@ -38,7 +205,8 @@ func (e *SignalEvaluator) EvaluateSignal(sig rules.Signal) (bool, string, error)
 	}
 }
 
-// evaluateFileContent scans the repo for a signal pattern.
+// evaluateFileContent answers from the prescan when one has run, and otherwise
+// scans on demand.
 //
 // file_content_pattern is a literal substring, matching the plain-text
 // examples in design doc §7.5. It used to be compiled as a regex, which
@@ -47,82 +215,36 @@ func (e *SignalEvaluator) EvaluateSignal(sig rules.Signal) (bool, string, error)
 // Express was undetectable, and `Flask(__name__)` had the same problem.
 // Rules that genuinely want a regex now say so with file_content_regex.
 func (e *SignalEvaluator) evaluateFileContent(pattern string, asRegex bool) (bool, string, error) {
-	var re *regexp.Regexp
+	if hit, ok := e.contentHits[pattern]; ok {
+		if hit {
+			return true, "import pattern matched: " + pattern, nil
+		}
+		return false, "", nil
+	}
+
+	sigType := "file_content_pattern"
 	if asRegex {
-		compiled, err := regexp.Compile(pattern)
-		if err != nil {
-			return false, "", nil
-		}
-		re = compiled
+		sigType = "file_content_regex"
 	}
+	e.Prescan([]rules.Signal{{Type: sigType, Pattern: pattern}})
 
-	matches := func(line string) bool {
-		if re != nil {
-			return re.MatchString(line)
-		}
-		return strings.Contains(line, pattern)
+	if e.contentHits[pattern] {
+		return true, "import pattern matched: " + pattern, nil
 	}
-
-	found := false
-
-	err := filepath.Walk(e.repoPath, func(path string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() {
-			return nil
-		}
-		if shouldSkipDir(path) {
-			return filepath.SkipDir
-		}
-		if !isTextFile(path) {
-			return nil
-		}
-
-		f, err := os.Open(path)
-		if err != nil {
-			return nil
-		}
-		defer f.Close()
-
-		scanner := bufio.NewScanner(f)
-		for scanner.Scan() {
-			if matches(scanner.Text()) {
-				found = true
-				return filepath.SkipAll
-			}
-		}
-		return nil
-	})
-
-	if found {
-		return true, "import pattern matched: " + pattern, err
-	}
-	return false, "", err
+	return false, "", nil
 }
 
 func (e *SignalEvaluator) evaluateFileExists(pattern string) (bool, string, error) {
 	matches, err := filepath.Glob(filepath.Join(e.repoPath, pattern))
-	if err != nil {
-		return false, "", nil
-	}
-	if len(matches) > 0 {
+	if err == nil && len(matches) > 0 {
 		return true, "file found: " + pattern, nil
 	}
 
-	found := false
-	err = filepath.Walk(e.repoPath, func(path string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() {
-			return nil
-		}
-		if filepath.Base(path) == pattern {
-			found = true
-			return filepath.SkipAll
-		}
-		return nil
-	})
-
-	if found {
-		return true, "file found: " + pattern, err
+	e.index()
+	if e.bases[pattern] {
+		return true, "file found: " + pattern, nil
 	}
-	return false, "", err
+	return false, "", nil
 }
 
 func (e *SignalEvaluator) evaluateManifestExists(pattern string) (bool, string, error) {
@@ -134,45 +256,19 @@ func (e *SignalEvaluator) evaluateManifestExists(pattern string) (bool, string, 
 }
 
 func (e *SignalEvaluator) evaluateFileExtension(ext string) (bool, string, error) {
-	count := 0
-	err := filepath.Walk(e.repoPath, func(path string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() {
-			return nil
-		}
-		if shouldSkipDir(path) {
-			return filepath.SkipDir
-		}
-		if filepath.Ext(path) == ext {
-			count++
-			if count >= 1 {
-				return filepath.SkipAll
-			}
-		}
-		return nil
-	})
-
-	if count > 0 {
-		return true, "files with extension " + ext + " found", err
+	e.index()
+	if e.exts[ext] {
+		return true, "files with extension " + ext + " found", nil
 	}
-	return false, "", err
+	return false, "", nil
 }
 
 func (e *SignalEvaluator) evaluateDirectoryName(name string) (bool, string, error) {
-	found := false
-	err := filepath.Walk(e.repoPath, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return nil
-		}
-		if info.IsDir() && info.Name() == name {
-			found = true
-			return filepath.SkipAll
-		}
-		return nil
-	})
-	if found {
-		return true, "directory found: " + name, err
+	e.index()
+	if e.dirs[name] {
+		return true, "directory found: " + name, nil
 	}
-	return false, "", err
+	return false, "", nil
 }
 
 func shouldSkipDir(path string) bool {

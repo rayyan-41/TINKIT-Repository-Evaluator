@@ -10,6 +10,7 @@ import (
 	"github.com/rayyan-41/Tinkit/internal/adapters"
 	"github.com/rayyan-41/Tinkit/internal/config"
 	"github.com/rayyan-41/Tinkit/internal/output"
+	"github.com/rayyan-41/Tinkit/internal/pathfilter"
 	"github.com/rayyan-41/Tinkit/internal/schema"
 	"github.com/rayyan-41/Tinkit/internal/tools"
 )
@@ -39,11 +40,6 @@ func RunScan(repoPath string, check *schema.TinkitCheck, lock *config.TinkitLock
 	})
 
 	ctx := context.Background()
-	if cfg.Timeouts.PerStageSeconds > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, time.Duration(cfg.Timeouts.PerStageSeconds)*time.Second)
-		defer cancel()
-	}
 
 	maxParallel := 4
 	if cfg.Concurrency.MaxParallelStages != "auto" {
@@ -51,7 +47,8 @@ func RunScan(repoPath string, check *schema.TinkitCheck, lock *config.TinkitLock
 	}
 
 	opts := adapters.RunOptions{
-		ExcludePatterns: adapters.EffectiveExcludes(cfg.Exclude),
+		ExcludePatterns: pathfilter.EffectiveExcludes(cfg.Exclude),
+		StageTimeout:    time.Duration(cfg.Timeouts.PerStageSeconds) * time.Second,
 		BinDir:          tools.GetBinDir(absPath),
 	}
 

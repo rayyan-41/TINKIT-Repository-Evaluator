@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/rayyan-41/Tinkit/internal/pathfilter"
 	"github.com/rayyan-41/Tinkit/internal/schema"
 )
 
@@ -30,20 +31,20 @@ var domainPatterns = []string{
 }
 
 type ClassificationResult struct {
-	Style      schema.CodeOrgStyle
-	Confidence schema.Confidence
-	Signals    []string
+	Style            schema.CodeOrgStyle
+	Confidence       schema.Confidence
+	Signals          []string
 	GroupingStrategy map[string]schema.GroupingStrategy
 }
 
-func ClassifyStructure(repoPath string) ClassificationResult {
+func ClassifyStructure(repoPath string, excluder *pathfilter.Excluder) ClassificationResult {
 	topDirs := getTopLevelDirs(repoPath)
 
 	if len(topDirs) == 0 {
 		return ClassificationResult{
-			Style:      schema.StyleFlat,
-			Confidence: schema.ConfidenceHigh,
-			Signals:    []string{"no top-level directories found"},
+			Style:            schema.StyleFlat,
+			Confidence:       schema.ConfidenceHigh,
+			Signals:          []string{"no top-level directories found"},
 			GroupingStrategy: defaultGroupingStrategy(schema.StyleFlat),
 		}
 	}
@@ -179,20 +180,11 @@ type StemCluster struct {
 	Files []string
 }
 
-func ClusterByFilenameStem(repoPath string) []StemCluster {
+func ClusterByFilenameStem(repoPath string, excluder *pathfilter.Excluder) []StemCluster {
 	stemMap := make(map[string][]string)
 
-	filepath.Walk(repoPath, func(path string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() {
-			return nil
-		}
-		if shouldSkipDir(filepath.Dir(path)) {
-			return filepath.SkipDir
-		}
-
-		stem := extractStem(path)
-		if stem != "" {
-			relPath, _ := filepath.Rel(repoPath, path)
+	walkRepo(repoPath, excluder, func(relPath, path string, info os.FileInfo) error {
+		if stem := extractStem(path); stem != "" {
 			stemMap[stem] = append(stemMap[stem], relPath)
 		}
 		return nil

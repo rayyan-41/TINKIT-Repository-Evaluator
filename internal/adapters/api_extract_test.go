@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/rayyan-41/Tinkit/internal/pathfilter"
 )
 
 func TestAPIExtractAdapter_Properties(t *testing.T) {
@@ -80,7 +82,7 @@ async def health():
     return {"status": "ok"}
 `), 0644)
 
-	endpoints, err := extractEndpoints(dir)
+	endpoints, err := extractEndpoints(dir, pathfilter.NewExcluder(nil))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -110,7 +112,7 @@ async def me(): return {}
 		t.Fatal(err)
 	}
 
-	got, err := extractEndpoints(dir)
+	got, err := extractEndpoints(dir, pathfilter.NewExcluder(nil))
 	if err != nil {
 		t.Fatalf("extract: %v", err)
 	}
@@ -137,7 +139,7 @@ async def me(): return {}
 		t.Fatal(err)
 	}
 
-	got, err := extractEndpoints(dir)
+	got, err := extractEndpoints(dir, pathfilter.NewExcluder(nil))
 	if err != nil {
 		t.Fatalf("extract: %v", err)
 	}
@@ -159,7 +161,7 @@ func TestExtractEndpoints_PathsAreSlashNormalized(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := extractEndpoints(dir)
+	got, err := extractEndpoints(dir, pathfilter.NewExcluder(nil))
 	if err != nil {
 		t.Fatalf("extract: %v", err)
 	}

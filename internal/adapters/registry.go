@@ -43,10 +43,31 @@ func (r *Registry) RunAll(ctx context.Context, check *schema.TinkitCheck, repoPa
 			sem <- struct{}{}
 			defer func() { <-sem }()
 
-			result, err := a.Run(ctx, repoPath, opts)
+			// The stage clock starts when the stage starts, not when the
+			// scan does. Section 8's timeouts.per_stage_seconds is a budget
+			// per stage; wrapping the whole run in one context made it a
+			// total scan budget, so a single slow adapter consumed the
+			// allowance of every adapter queued behind it -- and with
+			// max_parallel_stages below the number of stages, the ones
+			// waiting on the semaphore burned their budget doing nothing.
+			stageCtx := ctx
+			if opts.StageTimeout > 0 {
+				var cancel context.CancelFunc
+				stageCtx, cancel = context.WithTimeout(ctx, opts.StageTimeout)
+				defer cancel()
+			}
+
+			result, err := a.Run(stageCtx, repoPath, opts)
 			if err != nil {
 				errCh <- fmt.Errorf("adapter %s failed: %w", a.Name(), err)
 				return
+			}
+
+			// A killed process reports whatever signal ended it. Say what
+			// actually happened instead.
+			if result != nil && stageCtx.Err() == context.DeadlineExceeded {
+				result.Status = schema.StatusFailed
+				result.Reason = fmt.Sprintf("timed out after %s (timeouts.per_stage_seconds)", opts.StageTimeout)
 			}
 
 			mu.Lock()

@@ -81,7 +81,7 @@ func TestComputeStats(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "app.py"), []byte("line1\nline2\nline3\n"), 0644)
 	os.WriteFile(filepath.Join(dir, "main.js"), []byte("console.log('hi')\n"), 0644)
 
-	stats, err := computeStats(dir)
+	stats, err := computeStats(dir, repoExcluder(nil))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

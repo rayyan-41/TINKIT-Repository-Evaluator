@@ -78,11 +78,11 @@ func TestTinkitManifest_RoundTrip(t *testing.T) {
 		Categories: map[string]CategoryInfo{
 			"security": {Status: StatusSucceeded, TotalFindings: 14, Path: ".tinkit/latest/security.json"},
 			"api": {
-				Status:       StatusSucceeded,
+				Status:         StatusSucceeded,
 				TotalEndpoints: 340,
-				GroupedBy:    "filename_stem_cluster",
-				Shards:       []string{"auth", "payments", "other"},
-				Index:        ".tinkit/latest/api/_index.json",
+				GroupedBy:      "filename_stem_cluster",
+				Shards:         []string{"auth", "payments", "other"},
+				Index:          ".tinkit/latest/api/_index.json",
 			},
 		},
 	}
@@ -143,8 +143,8 @@ func TestCategoryShard_RoundTrip(t *testing.T) {
 func TestTinkitDiff_RoundTrip(t *testing.T) {
 	original := &TinkitDiff{
 		TinkitSchemaVersion: TinkitSchemaVersion,
-		Compared: DiffCompared{From: "T4_abc", To: "T7_def"},
-		Summary:  DiffSummary{New: 2, Resolved: 5, Modified: 1, Unchanged: 41},
+		Compared:            DiffCompared{From: "T4_abc", To: "T7_def"},
+		Summary:             DiffSummary{New: 2, Resolved: 5, Modified: 1, Unchanged: 41},
 		Categories: map[string]DiffCategory{
 			"security": {
 				New:      []Finding{{ID: "new1", RuleID: "rule1"}},

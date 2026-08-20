@@ -9,10 +9,10 @@ import (
 )
 
 var (
-	cfgFile   string
-	repoPath  string
-	verbose   bool
-	jsonLog   bool
+	cfgFile  string
+	repoPath string
+	verbose  bool
+	jsonLog  bool
 )
 
 var rootCmd = &cobra.Command{

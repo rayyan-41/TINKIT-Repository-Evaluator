@@ -19,11 +19,11 @@ type DependenciesShard struct {
 }
 
 type PlatformsShard struct {
-	TinkitSchemaVersion string   `json:"tinkit_schema_version"`
-	Category            string   `json:"category"`
-	Status              Status   `json:"status"`
-	Reason              string   `json:"reason,omitempty"`
-	DetectedPlatforms   []string `json:"detected_platforms"`
+	TinkitSchemaVersion string    `json:"tinkit_schema_version"`
+	Category            string    `json:"category"`
+	Status              Status    `json:"status"`
+	Reason              string    `json:"reason,omitempty"`
+	DetectedPlatforms   []string  `json:"detected_platforms"`
 	IaCFindings         []Finding `json:"iac_findings"`
 }
 

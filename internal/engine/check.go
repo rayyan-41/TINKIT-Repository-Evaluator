@@ -13,6 +13,7 @@ import (
 	"github.com/rayyan-41/Tinkit/internal/config"
 	"github.com/rayyan-41/Tinkit/internal/engine/detector"
 	"github.com/rayyan-41/Tinkit/internal/engine/detector/rules"
+	"github.com/rayyan-41/Tinkit/internal/pathfilter"
 	"github.com/rayyan-41/Tinkit/internal/schema"
 )
 
@@ -26,7 +27,12 @@ func RunCheck(repoPath string, cfg *config.TinkitConfig) (*schema.TinkitCheck, e
 
 	repoInfo := getRepoInfo(absPath)
 
-	stats, err := computeStats(absPath)
+	// One exclusion set for every walk the check performs, so what the config
+	// excludes is excluded everywhere rather than in whichever walker happened
+	// to be updated last.
+	excluder := repoExcluder(cfg.Exclude)
+
+	stats, err := computeStats(absPath, excluder)
 	if err != nil {
 		return nil, fmt.Errorf("computing stats: %w", err)
 	}
@@ -42,23 +48,27 @@ func RunCheck(repoPath string, cfg *config.TinkitConfig) (*schema.TinkitCheck, e
 	}
 
 	registry := detector.NewRegistry(detectors)
-	detResults, err := registry.RunAll(absPath)
+	detResults, err := registry.RunAll(absPath, cfg.Exclude)
 	if err != nil {
 		return nil, fmt.Errorf("running detectors: %w", err)
 	}
 
 	frameworks := buildFrameworks(detResults)
 
-	classification := ClassifyStructure(absPath)
+	classification := ClassifyStructure(absPath, excluder)
 
+	// Every custom detector greps the whole tree. Running the set once and
+	// using the results twice halves that; the second call here re-ran the
+	// entire set purely to build the applicability entries from it.
+	var customResults []CustomDetectorResult
 	if len(cfg.CustomDetectors) > 0 {
-		customResults := RunCustomDetectors(absPath, cfg.CustomDetectors)
+		customResults = RunCustomDetectors(absPath, cfg.CustomDetectors, excluder)
 		classification = ApplyCustomDetectors(classification, customResults)
 	}
 
 	applicability := buildApplicability(detResults, stats, cfg)
 
-	customApplicability := BuildCustomApplicability(RunCustomDetectors(absPath, cfg.CustomDetectors))
+	customApplicability := BuildCustomApplicability(customResults)
 	for k, v := range customApplicability {
 		if _, exists := applicability[k]; !exists {
 			applicability[k] = v
@@ -114,28 +124,16 @@ func getRepoInfo(repoPath string) schema.RepoInfo {
 	return info
 }
 
-func computeStats(repoPath string) (schema.RepoStats, error) {
+func computeStats(repoPath string, excluder *pathfilter.Excluder) (schema.RepoStats, error) {
 	stats := schema.RepoStats{}
 	langMap := make(map[string]*schema.Language)
 	var largestFiles []schema.LargestFile
 	maxDepth := 0
 
-	err := filepath.Walk(repoPath, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return nil
-		}
-		if shouldSkipDir(path) {
-			return filepath.SkipDir
-		}
-
-		relPath, _ := filepath.Rel(repoPath, path)
-		depth := strings.Count(relPath, string(filepath.Separator))
+	err := walkRepo(repoPath, excluder, func(relPath, path string, info os.FileInfo) error {
+		depth := strings.Count(relPath, "/")
 		if depth > maxDepth {
 			maxDepth = depth
-		}
-
-		if info.IsDir() {
-			return nil
 		}
 
 		stats.TotalFiles++

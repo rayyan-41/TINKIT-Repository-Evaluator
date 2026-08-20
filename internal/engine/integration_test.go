@@ -375,7 +375,7 @@ func TestClassifier_HybridDetection(t *testing.T) {
 	os.MkdirAll(filepath.Join(dir, "controllers"), 0755)
 	os.MkdirAll(filepath.Join(dir, "services"), 0755)
 
-	result := ClassifyStructure(dir)
+	result := ClassifyStructure(dir, repoExcluder(nil))
 	if result.Style != schema.StyleHybrid {
 		t.Errorf("expected hybrid, got %s", result.Style)
 	}
