@@ -35,11 +35,19 @@ func init() {
 	rootCmd.PersistentFlags().BoolVar(&verbose, "verbose", false, "enable verbose output")
 	rootCmd.PersistentFlags().BoolVar(&jsonLog, "json-log", false, "output logs as JSON")
 
+	rootCmd.SetVersionTemplate("tinkit {{.Version}}\n")
+
 	rootCmd.AddCommand(initCmd)
 	rootCmd.AddCommand(checkCmd)
 	rootCmd.AddCommand(scanCmd)
 	rootCmd.AddCommand(diffCmd)
 	rootCmd.AddCommand(upgradeCmd)
+}
+
+// SetVersion records the build stamp linked into the binary so `tinkit
+// --version` can report it. Called from main before Execute.
+func SetVersion(version, commit string) {
+	rootCmd.Version = version + " (" + commit + ")"
 }
 
 func Execute() error {
