@@ -9,8 +9,43 @@ import (
 	"github.com/rayyan-41/Tinkit/internal/config"
 )
 
+// HomeEnv names an optional prepared Tinkit directory holding a bin/ of tool
+// binaries and a tinkit.lock describing them.
+//
+// It exists for the Docker image, where design doc sections 3 and 10 say the
+// image *is* the initialized state. Without it, the binaries baked into the
+// image sit outside the mounted repository, GetBinDir looks for them under
+// /repo/.tinkit/bin, finds nothing, and VerifyCache hard-fails with exit code 4
+// on an image whose tools are demonstrably present and correctly pinned.
+const HomeEnv = "TINKIT_HOME"
+
+// Home returns the prepared Tinkit directory, or "" when none is configured.
+func Home() string { return os.Getenv(HomeEnv) }
+
 func GetBinDir(repoPath string) string {
+	if home := Home(); home != "" {
+		return filepath.Join(home, "bin")
+	}
 	return filepath.Join(repoPath, ".tinkit", "bin")
+}
+
+// LockPath resolves the lockfile to verify against: the repository's own if it
+// has one, otherwise the prepared directory's. A Docker user mounts a
+// repository that has never been through `tinkit init` and so carries no
+// lockfile; falling back to the image's keeps section 9's version check alive
+// instead of silently skipping it.
+func LockPath(repoPath string) string {
+	repoLock := filepath.Join(repoPath, "tinkit.lock")
+	if _, err := os.Stat(repoLock); err == nil {
+		return repoLock
+	}
+	if home := Home(); home != "" {
+		homeLock := filepath.Join(home, "tinkit.lock")
+		if _, err := os.Stat(homeLock); err == nil {
+			return homeLock
+		}
+	}
+	return repoLock
 }
 
 func IsToolCached(repoPath, toolName string, platform Platform) bool {

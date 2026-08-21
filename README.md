@@ -31,7 +31,14 @@ Release assets are unversioned by design so the `latest/download/` URLs above ke
 ```bash
 docker pull ghcr.io/rayyan-41/tinkit:latest
 docker run -v $(pwd):/repo ghcr.io/rayyan-41/tinkit check /repo
+docker run -v $(pwd):/repo ghcr.io/rayyan-41/tinkit scan /repo
 ```
+
+The image is the initialized state: the analysis tools are baked in, together
+with the `tinkit.lock` generated when they were installed, so `check` and `scan`
+work without running `init` first and are still version-verified against that
+lockfile. A repository that carries its own `tinkit.lock` is verified against
+that one instead.
 
 ### Build from source
 

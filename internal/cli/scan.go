@@ -47,8 +47,7 @@ and archives a copy to .tinkit/runs/.`,
 			return fmt.Errorf("parsing tinkit.check.json: %w", err)
 		}
 
-		lockPath := filepath.Join(repoPath, "tinkit.lock")
-		lock, _ := config.LoadLock(lockPath)
+		lock, _ := config.LoadLock(tools.LockPath(repoPath))
 
 		if lock != nil {
 			platform := tools.DetectPlatform()

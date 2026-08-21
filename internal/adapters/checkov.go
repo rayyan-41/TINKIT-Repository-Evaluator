@@ -41,7 +41,15 @@ func (a *CheckovAdapter) IsApplicable(check *schema.TinkitCheck) bool {
 func (a *CheckovAdapter) Run(ctx context.Context, repoPath string, opts RunOptions) (*CategoryResult, error) {
 	// --compact drops the code_block echo from every finding. Tinkit never
 	// reports it, and on a large tree it is the bulk of the output.
-	args := []string{"-d", repoPath, "--output", "json", "--quiet", "--compact"}
+	// "." rather than an absolute path, with the working directory set to the
+	// repository below. checkov relativizes every finding against the process
+	// working directory, and on Windows os.path.relpath raises
+	// "path is on mount 'D:', start on mount 'C:'" when the two are on
+	// different drives -- which checkov then turns into a crash, because its
+	// frozen PyInstaller build has no `exit` builtin to handle it with. Scanning
+	// any repository on a drive other than the one the shell is sitting on took
+	// the platforms stage, and with it the whole scan, down.
+	args := []string{"-d", ".", "--output", "json", "--quiet", "--compact"}
 	for _, excl := range checkovSkipPaths(opts.ExcludePatterns) {
 		args = append(args, "--skip-path", excl)
 	}
@@ -52,6 +60,7 @@ func (a *CheckovAdapter) Run(ctx context.Context, repoPath string, opts RunOptio
 	}
 
 	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Dir = repoPath
 	output, err := cmd.Output()
 	if err != nil {
 		var exitErr *exec.ExitError

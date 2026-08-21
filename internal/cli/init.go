@@ -114,7 +114,16 @@ Writes tinkit.lock and default tinkit.config if none exists.`,
 			}
 		}
 
-		lockPath := filepath.Join(repoPath, "tinkit.lock")
+		// The lockfile belongs beside the binaries it describes. Normally that
+		// is the repository; under TINKIT_HOME -- the Docker image's prepared
+		// directory -- the binaries live outside any repository, and writing
+		// the lockfile into the build-time working directory would leave the
+		// image with tools it cannot verify.
+		lockDir := repoPath
+		if home := tools.Home(); home != "" {
+			lockDir = home
+		}
+		lockPath := filepath.Join(lockDir, "tinkit.lock")
 		data, err := yaml.Marshal(lock)
 		if err != nil {
 			return fmt.Errorf("marshaling lockfile: %w", err)
@@ -122,7 +131,7 @@ Writes tinkit.lock and default tinkit.config if none exists.`,
 		if err := os.WriteFile(lockPath, data, 0644); err != nil {
 			return fmt.Errorf("writing lockfile: %w", err)
 		}
-		fmt.Println("Wrote tinkit.lock")
+		fmt.Printf("Wrote %s\n", lockPath)
 
 		if err := ensureGitignore(repoPath); err != nil {
 			fmt.Printf("Warning: could not update .gitignore: %v\n", err)
