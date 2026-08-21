@@ -58,12 +58,21 @@ var (
 	// than "app" specifically is what catches FastAPI's idiomatic APIRouter
 	// pattern (@router.post(...)) -- the project's own fixture-python-fastapi
 	// uses it, and every one of its endpoints was previously missed.
-	fastapiRouteRe  = regexp.MustCompile(`@\w+\.(get|post|put|delete|patch)\(\s*["']([^"']+)["']`)
-	flaskRouteRe    = regexp.MustCompile(`@\w+\.route\(\s*["']([^"']+)["'].*methods\s*=\s*\[["'](\w+)["']\]`)
-	djangoUrlRe     = regexp.MustCompile(`path\(\s*["']([^"']+)["']`)
-	expressRouteRe  = regexp.MustCompile(`\b(?:app|router)\.(get|post|put|delete|patch)\(\s*["']([^"']+)["']`)
-	springMappingRe = regexp.MustCompile(`@(Get|Post|Put|Delete|Patch|Request)Mapping\(\s*["']([^"']+)["']`)
-	railsRouteRe    = regexp.MustCompile(`^\s+(get|post|put|delete|patch)\s+["']([^"']+)["']`)
+	fastapiRouteRe = regexp.MustCompile(`@\w+\.(get|post|put|delete|patch)\(\s*["']([^"']+)["']`)
+	flaskRouteRe   = regexp.MustCompile(`@\w+\.route\(\s*["']([^"']+)["'].*methods\s*=\s*\[["'](\w+)["']\]`)
+	djangoUrlRe    = regexp.MustCompile(`path\(\s*["']([^"']+)["']`)
+	expressRouteRe = regexp.MustCompile(`\b(?:app|router)\.(get|post|put|delete|patch)\(\s*["']([^"']+)["']`)
+	// The path is optional: @GetMapping and @GetMapping("") both name the
+	// controller's base path, and requiring an argument dropped those endpoints
+	// entirely. `value =` and `path =` are the two spellings Spring accepts for
+	// the same attribute.
+	springMappingRe = regexp.MustCompile(`@(Get|Post|Put|Delete|Patch|Request)Mapping\b(?:\(\s*(?:(?:value|path)\s*=\s*)?["']([^"']*)["'])?`)
+	// A class-level @RequestMapping is a base path, not an endpoint.
+	javaClassRe = regexp.MustCompile(`^\s*(?:public\s+|final\s+|abstract\s+)*class\s+(\w+)`)
+	// Java method declarations, for the handler name. The return type may be
+	// generic and dotted, e.g. `public List<User> findByEmail(`.
+	javaMethodRe = regexp.MustCompile(`^\s*(?:public|protected|private)\s+(?:static\s+|final\s+)*[\w<>\[\],.\s]+?\s+(\w+)\s*\(`)
+	railsRouteRe = regexp.MustCompile(`^\s+(get|post|put|delete|patch)\s+["']([^"']+)["']`)
 )
 
 // routeExtractorsFor returns the patterns that apply to a given source file.
@@ -156,6 +165,16 @@ func extractEndpointsFromFile(repoPath, path string) ([]schema.Endpoint, error) 
 	var endpoints []schema.Endpoint
 	var currentHandler string
 
+	// Spring splits one route across two places: a class-level
+	// @RequestMapping("/orders") and a method-level @GetMapping("/{id}"). Read
+	// separately, the class annotation looks like an endpoint with the invented
+	// method "REQUEST", and every method's path is reported without the prefix
+	// it actually serves under -- so an /orders/{id} route was published twice,
+	// as "/orders" and as "/{id}", and neither was a real path.
+	var springBase string
+	var pendingRequestMapping string
+	havePendingRequestMapping := false
+
 	scanner := bufio.NewScanner(f)
 	lineNum := 0
 	for scanner.Scan() {
@@ -189,13 +208,52 @@ func extractEndpointsFromFile(repoPath, path string) ([]schema.Endpoint, error) 
 			})
 		}
 
-		if m := springMappingRe.FindStringSubmatch(line); appliesTo(kinds, "spring") && m != nil {
-			endpoints = append(endpoints, schema.Endpoint{
-				Method:  strings.ToUpper(m[1]),
-				Path:    m[2],
-				Handler: relPath + "::" + currentHandler,
-				File:    relPath,
-			})
+		if appliesTo(kinds, "spring") {
+			if m := javaClassRe.FindStringSubmatch(line); m != nil {
+				// The @RequestMapping immediately above a class declaration is
+				// that class's base path.
+				if havePendingRequestMapping {
+					springBase = pendingRequestMapping
+					havePendingRequestMapping = false
+				}
+			} else if m := javaMethodRe.FindStringSubmatch(line); m != nil {
+				currentHandler = m[1]
+				// The annotations precede the method, so any endpoint recorded
+				// since the last declaration belongs to this one.
+				for i := len(endpoints) - 1; i >= 0; i-- {
+					if endpoints[i].File != relPath || strings.Contains(endpoints[i].Handler, "::") {
+						break
+					}
+					endpoints[i].Handler = relPath + "::" + m[1]
+				}
+				// A @RequestMapping above a method with no HTTP verb of its own
+				// answers every verb.
+				if havePendingRequestMapping {
+					endpoints = append(endpoints, schema.Endpoint{
+						Method:  "ANY",
+						Path:    springPath(springBase, pendingRequestMapping),
+						Handler: relPath + "::" + m[1],
+						File:    relPath,
+					})
+					havePendingRequestMapping = false
+				}
+			}
+
+			if m := springMappingRe.FindStringSubmatch(line); m != nil {
+				if m[1] == "Request" {
+					// Held until the next declaration tells us whether it is a
+					// class base path or a method route.
+					pendingRequestMapping = m[2]
+					havePendingRequestMapping = true
+				} else {
+					endpoints = append(endpoints, schema.Endpoint{
+						Method:  strings.ToUpper(m[1]),
+						Path:    springPath(springBase, m[2]),
+						Handler: relPath,
+						File:    relPath,
+					})
+				}
+			}
 		}
 
 		if m := railsRouteRe.FindStringSubmatch(line); appliesTo(kinds, "rails") && m != nil {
@@ -234,4 +292,22 @@ func extractEndpointsFromFile(repoPath, path string) ([]schema.Endpoint, error) 
 	}
 
 	return endpoints, nil
+}
+
+// springPath joins a controller's class-level base path with a method's own.
+func springPath(base, path string) string {
+	base = strings.TrimSuffix(base, "/")
+	switch {
+	case path == "" || path == "/":
+		if base == "" {
+			return "/"
+		}
+		return base
+	case base == "":
+		return path
+	case strings.HasPrefix(path, "/"):
+		return base + path
+	default:
+		return base + "/" + path
+	}
 }

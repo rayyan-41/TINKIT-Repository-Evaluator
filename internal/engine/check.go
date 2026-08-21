@@ -303,15 +303,18 @@ const categoryLayerNoun = "layer_noun"
 func buildApplicability(detResults map[string]detector.DetectionResult, stats schema.RepoStats, cfg *config.TinkitConfig) map[string]schema.ApplicabilityEntry {
 	applicability := make(map[string]schema.ApplicabilityEntry)
 
-	hasPython := false
-	hasJS := false
 	hasManifests := false
+
+	// The SAST engine covers roughly thirty languages. This used to ask whether
+	// the repo was Python or JavaScript, which made `security` not_applicable
+	// on a Java, Go, Ruby, C# or Rust repository that happened to carry no
+	// recognized manifest -- silently reporting "no supported languages
+	// detected" about languages the engine supports perfectly well.
+	hasCode := false
 	for _, lang := range stats.Languages {
-		if lang.Name == "Python" {
-			hasPython = true
-		}
-		if lang.Name == "JavaScript" || lang.Name == "TypeScript" {
-			hasJS = true
+		if lang.Name != "" && lang.FileCount > 0 {
+			hasCode = true
+			break
 		}
 	}
 
@@ -326,16 +329,16 @@ func buildApplicability(detResults map[string]detector.DetectionResult, stats sc
 	}
 
 	if cfg.Stages.Security {
-		if hasPython || hasJS || hasManifests {
+		if hasCode || hasManifests {
 			applicability["security"] = schema.ApplicabilityEntry{
 				Status: schema.ApplicableYes,
-				Tools:  []string{"semgrep"},
+				Tools:  []string{"opengrep"},
 				Reason: "code detected",
 			}
 		} else {
 			applicability["security"] = schema.ApplicabilityEntry{
 				Status: schema.ApplicableNo,
-				Reason: "no supported languages detected",
+				Reason: "no source files detected",
 			}
 		}
 	}
@@ -430,10 +433,20 @@ func buildApplicability(detResults map[string]detector.DetectionResult, stats sc
 	}
 
 	if cfg.Stages.CallGraph {
-		applicability["call_graph"] = schema.ApplicabilityEntry{
-			Status: schema.ApplicableYes,
-			Tools:  []string{"semgrep"},
-			Reason: "fallback: codeql not enabled",
+		// Whether edges can actually be produced depends on call_graph.rules,
+		// which the adapter checks; from here the question is only whether
+		// there is code to trace through.
+		if hasCode {
+			applicability["call_graph"] = schema.ApplicabilityEntry{
+				Status: schema.ApplicableYes,
+				Tools:  []string{"opengrep"},
+				Reason: "code detected",
+			}
+		} else {
+			applicability["call_graph"] = schema.ApplicabilityEntry{
+				Status: schema.ApplicableNo,
+				Reason: "no source files detected",
+			}
 		}
 	}
 

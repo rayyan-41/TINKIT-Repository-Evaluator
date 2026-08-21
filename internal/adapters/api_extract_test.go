@@ -172,3 +172,92 @@ func TestExtractEndpoints_PathsAreSlashNormalized(t *testing.T) {
 		t.Errorf("expected forward-slash path, got %q", got[0].File)
 	}
 }
+
+// Spring splits one route across a class-level @RequestMapping and a
+// method-level @GetMapping. Read separately, the class annotation became an
+// endpoint with the invented method "REQUEST" and every method path was
+// published without the prefix it actually serves under.
+func TestExtractEndpoints_SpringControllerBasePath(t *testing.T) {
+	src := `package com.example.demo.orders;
+
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/orders")
+public class OrderController {
+
+    @GetMapping("")
+    public String list() {
+        return "[]";
+    }
+
+    @GetMapping("/{id}")
+    public String get(@PathVariable Long id) {
+        return "{}";
+    }
+
+    @PostMapping
+    public String create() {
+        return "{}";
+    }
+
+    @DeleteMapping("/{id}")
+    public String cancel(@PathVariable Long id) {
+        return "{}";
+    }
+}
+`
+	dir := t.TempDir()
+	path := filepath.Join(dir, "OrderController.java")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	endpoints, err := extractEndpointsFromFile(dir, path)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	got := map[string]string{}
+	for _, e := range endpoints {
+		got[e.Method+" "+e.Path] = e.Handler
+	}
+
+	want := map[string]string{
+		"GET /orders":         "OrderController.java::list",
+		"GET /orders/{id}":    "OrderController.java::get",
+		"POST /orders":        "OrderController.java::create",
+		"DELETE /orders/{id}": "OrderController.java::cancel",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d endpoints, want %d: %v", len(got), len(want), got)
+	}
+	for route, handler := range want {
+		if got[route] != handler {
+			t.Errorf("%s: handler = %q, want %q", route, got[route], handler)
+		}
+	}
+
+	// The class-level @RequestMapping is a base path, not a route.
+	for _, e := range endpoints {
+		if e.Method == "REQUEST" {
+			t.Errorf("class-level @RequestMapping emitted as an endpoint: %+v", e)
+		}
+	}
+}
+
+func TestSpringPath(t *testing.T) {
+	cases := []struct{ base, path, want string }{
+		{"/orders", "/{id}", "/orders/{id}"},
+		{"/orders", "", "/orders"},
+		{"/orders/", "/{id}", "/orders/{id}"},
+		{"", "/login", "/login"},
+		{"/auth", "login", "/auth/login"},
+		{"", "", "/"},
+	}
+	for _, c := range cases {
+		if got := springPath(c.base, c.path); got != c.want {
+			t.Errorf("springPath(%q, %q) = %q, want %q", c.base, c.path, got, c.want)
+		}
+	}
+}

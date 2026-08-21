@@ -43,9 +43,14 @@
     - type: file_content_pattern
       pattern: "typeorm"
       weight: 0.7
+    # @Entity is JPA's annotation as much as it is TypeORM's decorator, so on
+    # its own it is not evidence of TypeORM at all: at 0.6 it cleared the
+    # medium threshold by itself and reported TypeORM on a Spring Boot
+    # repository with no TypeScript in it. It now corroborates the import
+    # rather than standing in for it.
     - type: file_content_pattern
       pattern: "@Entity"
-      weight: 0.6
+      weight: 0.3
   confidence_threshold:
     high: 0.7
     medium: 0.4

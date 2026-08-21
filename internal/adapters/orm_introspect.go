@@ -88,7 +88,12 @@ func extractDBSchemas(repoPath string, excluder *pathfilter.Excluder) ([]schema.
 			return nil
 		}
 
-		tables, err := extractTablesFromFile(path)
+		var tables []schema.Table
+		if ext == ".java" {
+			tables, err = extractJPATables(path)
+		} else {
+			tables, err = extractTablesFromFile(path)
+		}
 		if err != nil || len(tables) == 0 {
 			return nil
 		}
