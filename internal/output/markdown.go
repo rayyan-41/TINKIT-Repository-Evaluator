@@ -82,35 +82,46 @@ func categoryOrder() []string {
 	}
 }
 
+// countOf renders a count with its noun, singular where the count is one.
+// "1 tables" and "1 findings" are the sort of thing a reader stops on.
+func countOf(n int, singular, plural string) string {
+	if n == 1 {
+		return fmt.Sprintf("%d %s", n, singular)
+	}
+	return fmt.Sprintf("%d %s", n, plural)
+}
+
 func categoryDetailText(name string, cat schema.CategoryInfo) string {
 	switch name {
 	case "security":
-		return fmt.Sprintf("%d findings", cat.TotalFindings)
+		return countOf(cat.TotalFindings, "finding", "findings")
 	case "secrets":
-		return fmt.Sprintf("%d findings", cat.TotalFindings)
+		return countOf(cat.TotalFindings, "finding", "findings")
 	case "dependencies":
 		// "in N packages" counts the packages carrying vulnerabilities, not the
 		// packages scanned: osv-scanner names only the vulnerable ones, so a
 		// total is not something Tinkit knows. Saying "0 packages" about a
 		// repository whose lockfile had just been read and cleared claimed a
 		// fact no tool established.
+		vulns := countOf(cat.TotalFindings, "vulnerability", "vulnerabilities")
 		if cat.TotalPackages == 0 {
-			return fmt.Sprintf("%d vulnerabilities", cat.TotalFindings)
+			return vulns
 		}
-		return fmt.Sprintf("%d vulnerabilities in %d packages", cat.TotalFindings, cat.TotalPackages)
+		return vulns + " in " + countOf(cat.TotalPackages, "package", "packages")
 	case "platforms":
-		return fmt.Sprintf("%d findings", cat.TotalFindings)
+		return countOf(cat.TotalFindings, "finding", "findings")
 	case "database":
-		return fmt.Sprintf("%d tables", cat.TotalTables)
+		return countOf(cat.TotalTables, "table", "tables")
 	case "api":
+		endpoints := countOf(cat.TotalEndpoints, "endpoint", "endpoints")
 		if cat.GroupedBy == "" {
-			return fmt.Sprintf("%d endpoints", cat.TotalEndpoints)
+			return endpoints
 		}
-		return fmt.Sprintf("%d endpoints (%s)", cat.TotalEndpoints, cat.GroupedBy)
+		return fmt.Sprintf("%s (%s)", endpoints, cat.GroupedBy)
 	case "call_graph":
-		return fmt.Sprintf("%d edges", cat.TotalEdges)
+		return countOf(cat.TotalEdges, "edge", "edges")
 	case "git_history":
-		return fmt.Sprintf("%d commits", cat.TotalCommits)
+		return countOf(cat.TotalCommits, "commit", "commits")
 	default:
 		return ""
 	}

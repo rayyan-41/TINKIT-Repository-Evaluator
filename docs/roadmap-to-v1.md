@@ -1,244 +1,255 @@
 # Tinkit — What's Left for a Working v1
 
-**Status as of 2026-08-19**, after the nine-commit remediation pass merged into `master`.
-Everything below was verified by running the binary against real repositories and
-real tool output, not by reading code.
+**Status as of 2026-08-21**, after the sixteen-commit pass that followed the
+original survey. Everything below was verified by running the binary against
+real repositories and real tool output, not by reading code.
 
 ---
 
 ## Where it stands
 
-The pipeline is real end to end. `tinkit init` installs six tool binaries that
-execute at their pinned versions; `tinkit check` classifies structure and
-applicability deterministically; `tinkit scan` produces a manifest, category
-shards and Markdown projections and archives the run; `tinkit diff` resolves all
-four ref forms and reports genuine deltas. A real scan of
-`fixture-python-fastapi` reports 43 vulnerabilities across 6 packages with
-correct severities and fixed versions.
+All eight categories produce trustworthy output, and every one of them accounts
+for itself in the manifest: `succeeded`, `succeeded_empty`, `not_applicable`
+with a reason, or `failed` with a reason. None of them can silently report
+nothing any more.
 
-What is *not* yet true is that all eight categories produce trustworthy output.
-Three of eight are working, two are partial, three are blocked.
+Verified end to end on `fixtures/fixture-python-fastapi`: 5 endpoints, table
+`users` with a unique `String(50)` column, 43 CVEs across 6 packages, 2 IaC
+findings, 1 AWS-shaped secret at `auth/routes.py:30`, and 4 high-severity SAST
+findings including the planted `sqlalchemy.text` injection.
+
+Verified end to end on a real 331 MB Python repository (13k files, 101 source
+files after exclusions, 10,239 LOC): `check` in 4.5s, `scan` in 23s, all eight
+categories accounted for, 34 KB of total output against 449 KB of source — a
+13x reduction, which is the proposition the tool exists to make.
 
 ### Category status
 
-| Category | Tool | State | Detail |
-|---|---|---|---|
-| `dependencies` | OSV-Scanner | **Working** | Verified against real output: 43 CVEs, correct CVSS bands, usable fixed versions |
-| `api` | regex extraction | **Working** | Route/directory/stem grouping with fallback chain; verified on three fixtures |
-| `git_history` | `git` | **Working** | Commits captured; diffs correctly |
-| `secrets` | TruffleHog | **Partial** | Tool installs and runs; output is correct and never carries raw values. But no fixture can exercise it (see B4), so detection quality is unverified |
-| `database` | ORM regex | **Partial** | Runs without external tools, extracts columns — but with real defects (see B3) |
-| `security` | Semgrep | **Blocked** | Tinkit cannot install Semgrep (see B1); adapter parser never validated against real output |
-| `call_graph` | Semgrep | **Blocked** | Same tool problem, plus never sharded (see C1) |
-| `platforms` | Checkov | **Blocked** | Tool installs and runs, but the adapter reads the wrong JSON shape and always reports empty (see B2) |
+| Category | Tool | State |
+|---|---|---|
+| `dependencies` | OSV-Scanner | **Working** — 43 CVEs with correct CVSS bands and fixed versions on the fixture; correctly reports "manifests scanned, nothing known" apart from "no manifests found" |
+| `api` | regex extraction | **Working** — FastAPI, Flask, Django, Express, Rails and Spring, with class-level base paths and handler names; route/directory/stem grouping with fallback chain |
+| `git_history` | `git` | **Working** — and a tree that is not a git working copy is `not_applicable`, not a stage failure that takes the run down |
+| `secrets` | TruffleHog | **Working** — detects the planted fixture credential at the right line with the readable detector name, never carries a raw value, never verifies against a third party |
+| `database` | ORM regex + JPA | **Working** — SQLAlchemy (1.x and 2.0), Django and JPA/Hibernate, with column types, constraints, defaults and relationships |
+| `platforms` | Checkov | **Working** — reads the real `results.failed_checks` shape, handles the multi-framework array, survives being pointed at another drive |
+| `security` | Opengrep | **Working** — opengrep replaced Semgrep, which publishes no release binaries and has no Windows build |
+| `call_graph` | Opengrep | **Honest** — `not_applicable` with a reason unless `call_graph.rules` is set; see C1 |
 
 ---
 
-## A. Blockers — required for "ready and working"
+## A. Blockers — all cleared
 
-### B1. Semgrep cannot be installed, and two categories depend on it
+### B1. Semgrep cannot be installed ✅
+Resolved by adopting **opengrep**, the maintained open-source fork of Semgrep's
+OSS engine. Same command line, same JSON, standalone executables for every
+platform Tinkit targets. Semgrep remains in the catalog as an alternate, used
+only if the user has installed it and opengrep is absent.
 
-Semgrep publishes **zero** GitHub release assets (verified against the releases
-API). It ships via pip, Homebrew and Docker only. `security` and `call_graph`
-both depend on it, so a quarter of the toolkit is unreachable unless the user
-installs Semgrep themselves and it happens to be on `PATH`.
+### B2. The Checkov adapter never sees any findings ✅
+The adapter now decodes `results.failed_checks`, handles the JSON array Checkov
+emits when several frameworks match, and treats exit 1 as "misconfigurations
+found" rather than as a generic error. Two further crashes were found and fixed
+along the way: Checkov walked its own 50 MB PyInstaller executable inside
+`.tinkit`, and its `--skip-path` handling joins a list into one regex
+character-by-character, so any metacharacter in an exclusion is fatal.
 
-Options, in rough order of preference:
+### B3. The ORM introspection adapter reports wrong data ✅
+`__tablename__` and `db_table` now win over the class name, `String(50)` keeps
+its closing paren, paths are forward-slashed, and `unique`, `nullable`,
+`default` and foreign keys are captured. SQLAlchemy 2.0's `mapped_column` with
+a `Mapped[T]` annotation is understood, and a declarative base with no columns
+is no longer emitted as an empty table.
 
-1. **Adopt an installable SAST default.** The design doc already names Joern as
-   the native alternate (§4). Joern ships a JVM application directory rather than
-   a single binary, so this needs a directory-extraction path plus a launcher
-   shim — real work, but it makes the default path self-contained.
-2. **Bootstrap Semgrep through a Python virtualenv** during `init`. Self-contained
-   but drags a Python toolchain requirement into a "single static binary" project,
-   which cuts against §1.
-3. **Accept it as an external dependency** and make `init` verify its presence,
-   its version against the lockfile, and fail loudly if absent. Cheapest and
-   honest, but weakens §9's determinism guarantee, since an externally installed
-   tool cannot be pinned.
+### B4. No fixture can exercise secret detection ✅
+`fixture-python-fastapi` carries a randomly generated AWS-format key pair that
+belongs to no account. AWS's own documented example key does not work for this:
+TruffleHog carries it on a known-example allowlist and skips it, which was
+established empirically rather than assumed. Tinkit runs TruffleHog with
+`--no-verification`, so findings are reported and recorded as unverified rather
+than transmitted to the issuing provider.
 
-This is the single largest decision left and it is a design call, not a coding one.
-
-### B2. The Checkov adapter never sees any findings
-
-Confirmed defect. Checkov emits:
-
-```json
-{"check_type": "terraform", "results": {"failed_checks": [...], "passed_checks": [...]}, "summary": {...}}
-```
-
-The adapter decodes `pass_checks` / `fail_checks` / `skip_checks` **at the top
-level**, so it misses the `results` wrapper *and* uses the wrong field names.
-Every scan decodes an empty struct and reports `succeeded_empty`. Verified on
-`fixture-terraform-only`: Checkov itself finds 12 failed checks; Tinkit reports
-zero.
-
-Two further details: Checkov exits 1 when checks fail (currently swallowed along
-with every genuine error), and it returns a JSON **array** rather than an object
-when more than one framework is present in the scanned tree — both shapes need
-handling. Same class of bug as the OSV-Scanner parser fixed in this pass: a
-struct written against an imagined shape and unit-tested against a fabricated
-fixture.
-
-### B3. The ORM introspection adapter reports wrong data
-
-Runs, but is not trustworthy. On `fixture-python-fastapi/auth/models.py`:
-
-- **Wrong table name.** Reports `user`, derived from the class name, ignoring the
-  explicit `__tablename__ = 'users'`.
-- **Truncated column types.** `String(50)` is captured as `String(50` — the
-  closing paren is lost by the regex.
-- **Host path separators.** `source: "auth\\models.py"` — not normalized to
-  forward slashes, so it breaks cross-platform determinism (§2.1) the same way
-  the API adapter did before it was fixed.
-- **No relationships or constraints.** `unique=True` and `default=True` are
-  dropped, and the `Relationship` type in §6.3 is never populated.
-
-### B4. No fixture can exercise secret detection
-
-`fixture-python-fastapi` plants `SECRET_KEY = "super-secret-key-12345"` and
-`API_KEY = "sk-proj-abc123def456"`. Neither matches any TruffleHog detector's
-credential format, so a real scan honestly reports `succeeded_empty`. §14 expects
-this fixture to carry a detectable hardcoded secret. It needs a
-realistically-shaped test credential, and a decision on whether Tinkit should
-surface unverified findings (TruffleHog's `--results` flag) or only verified ones.
-
-### B5. Adapter parsers are validated against invented fixtures
-
-The OSV-Scanner parser was written against a JSON shape that tool has never
-emitted, and its unit test asserted the same invention, so it passed while the
-adapter could not decode a single real scan. Checkov (B2) has the identical
-problem and is still broken. Semgrep and TruffleHog parsers have **never been
-run against real tool output** and carry the same risk.
-
-Every adapter needs a captured-output fixture taken from the real tool, plus an
-opt-in live test in the shape of `internal/tools/live_test.go`.
+### B5. Adapter parsers are validated against invented fixtures ✅
+Every adapter now has a captured-output fixture in
+`internal/adapters/testdata/`, taken from a real run of the real tool. Checkov,
+TruffleHog and opengrep all had parsers written against shapes no tool has ever
+emitted; all three are now asserted against output the tool actually produced.
 
 ---
 
-## B. Spec compliance — the design doc says X, the code does Y
+## B. Spec compliance
 
-### C1. `call_graph` is not sharded
-§6.4 requires it reuse the API sharding machinery with the same domain labels.
-`SelectCallGraphGrouping` exists and is tested; the call graph is still written
-as one flat file. Needs a `CallGraphIndex` schema, a writer and Markdown
-renderers, mirroring the API path.
+### C1. `call_graph` is not sharded — **deferred, deliberately**
+§6.4 requires it reuse the API sharding machinery. It is not implemented, and
+the reason has changed: call-graph extraction reads `from_function` /
+`to_function` metadata that only purpose-written rules carry, and no such
+ruleset ships. The stage therefore reports `not_applicable` with that reason
+rather than running the SAST engine over the whole repository to find nothing —
+which is what it used to do, and which was the single most expensive thing in a
+scan. Sharding an output that cannot currently be produced would be building the
+second half of a feature before the first. It follows a ruleset, not the other
+way round.
 
-### C2. Applicability uses the wrong enum
-§7.7 requires `applicable | not_applicable | uncertain`. The output emits
-`succeeded`, reusing the run-status enum, and `uncertain` does not exist in
-`internal/schema/status.go`. This conflates "we will run this" with "this ran
-successfully" and undermines §2.2's rule about never collapsing states.
+### C2. Applicability uses the wrong enum ✅
+`schema.Applicability` is now its own type with `applicable`, `not_applicable`
+and `uncertain`, separate from the run-status enum.
 
-Related: a stage disabled via `stages:` is now correctly omitted from the
-applicability table, but "disabled by config" and "not applicable to this repo"
-should be distinguishable, with a reason.
+### C3. `mode: fast | complete` changes nothing ✅
+`fast` now skips `security` and `call_graph` — the two stages whose cost scales
+with codebase size rather than with the number of manifests, models or routes.
+They are reported `not_applicable` with a reason naming the mode, so nobody
+reads a fast run's empty security section as "this repo is clean".
 
-### C3. `mode: fast | complete` changes nothing
-Validated and recorded in the manifest; no stage consults it. §5 and §12 define
-it as controlling analysis depth, and §12 states `--mode complete` must always
-run at full depth regardless of the estimate.
+### C4. Timeouts are global, not per-stage ✅
+Each stage gets its own context, created after semaphore acquire so queueing
+time is not charged against the budget. A stage that exceeds it is `failed` with
+a reason naming `timeouts.per_stage_seconds`.
 
-### C4. Timeouts are global, not per-stage
-§8 specifies `timeouts.per_stage_seconds`. `RunScan` wraps the whole run in one
-context, so the value means "total scan budget". A single slow adapter consumes
-the allowance for all of them.
+### C5. `exclude` reaches only two adapters ✅
+And then some. There is now one exclusion list in `internal/pathfilter`, used by
+every in-process walker *and* handed to TruffleHog, Checkov and the SAST engine.
+Before this, three copies had drifted apart and none reached the external tools:
+on a real repository TruffleHog reported 38 secrets and every one came out of
+`.venv`, `.mypy_cache` or `__pycache__`.
 
-### C5. `exclude` reaches only two adapters
-Passed to the Semgrep and call-graph adapters. The check engine's file walk,
-`api_extract`, `orm_introspect`, Checkov, OSV-Scanner and TruffleHog all ignore
-it, so `vendor/` and `node_modules/` are still scanned.
+### C6. No tree-sitter — **still open**
+§5e/§5f specify AST-based extraction for the ORM and API adapters. Both remain
+regex-based. This is the largest piece of real work left, and it is now a
+quality ceiling rather than a correctness problem: the regex extractors handle
+the mainstream shapes of six frameworks and three ORMs correctly, and each
+defect found in them has been fixable. What they cannot do is handle code they
+have no pattern for, and they will keep needing patterns.
 
-### C6. No tree-sitter
-§5e/§5f specify AST-based extraction for the ORM and API adapters, and §4 lists
-tree-sitter in the toolkit. `init` now installs the tree-sitter binary, but no
-adapter uses it and there is no Go binding in `go.mod`. Both adapters remain
-regex-based, which is the root cause of B3.
-
-### C7. `estimate` is not computed
-`estimated_duration_seconds` is always 0, so §12's `auto` mode threshold
-behaviour — proactively suggesting `--incremental` or `fast` on large repos —
-has nothing to act on.
+### C7. `estimate` is not computed — **was wrong in the original survey**
+`estimated_duration_seconds` is computed, from total LOC: `LOC/300` under 100k,
+`LOC/200` under 500k, `LOC/500` above. It reads as 0 on the fixtures only
+because they are tens of lines. The earlier claim that it is "always 0" was an
+error.
 
 ---
 
 ## C. Distribution and release
 
-### D1. The Docker image ships no tools
-§3 and §10 state the image *is* the initialized state, with binaries baked in at
-the versions pinned in a checked-in default `tinkit.lock`. The runtime stage
-installs `ca-certificates git` and nothing else, and **no default `tinkit.lock`
-is checked into the repo**. `docker run … scan` fails at the first tool-backed
-adapter.
+### D1. The Docker image ships no tools ✅
+`TINKIT_HOME` names a prepared directory holding `bin/` and the `tinkit.lock`
+that describes it. The image builds that directory by running `tinkit init`,
+which exits non-zero if any download fails, so the build verifies itself. A
+mounted repository with no lockfile of its own falls back to the image's, which
+keeps §9's version check alive instead of silently skipping it. The runtime base
+is Debian rather than Alpine: Checkov is a PyInstaller bundle and the rest of the
+toolkit is glibc-linked, and on musl they fail at load time or mid-scan.
 
-### D2. No SBOM, no signing
-§10 and §15 require an SBOM (syft) and cosign/sigstore image signing on every
-release. `release.yml` generates checksums only.
+**Not verified end to end**: the Docker daemon was not running on the machine
+this was written on, so the image has never been built. The Tinkit-side
+mechanism is tested (`internal/tools/home_test.go`) and was exercised natively
+by pointing `TINKIT_HOME` at a prepared directory and scanning a repository
+outside it. The Dockerfile itself is unproven.
 
-### D3. README install commands 404
-Documented as `tinkit-linux-amd64`; `make release` produces
-`tinkit-$(VERSION)-linux-amd64`. Every copy-paste install in the README fails.
-The README also still describes `tinkit init` as fetching all tools, without
-mentioning the externally installed ones.
+### D2. No SBOM, no signing ✅
+syft produces an SPDX SBOM from the source tree, its hash goes into
+`checksums.txt`, and cosign signs that file — one signature covering every asset
+through its hash. The image is signed by digest rather than by tag, with an
+SPDX attestation. Both keyless, so there is no private key to store or rotate.
 
-### D4. Repo housekeeping
-An untracked stale `tinkit.exe` and a `dist/` directory sit in the repo root, and
-a stray `-p` directory was created by `make release` on Windows (`mkdir -p` is
-not a Windows flag — the Makefile's release target is POSIX-only).
+**Not verified end to end**: this runs only on a tag push, and no tag has been
+pushed.
+
+### D3. README install commands 404 ✅
+Release assets no longer carry the version in the filename, so
+`releases/latest/download/tinkit-linux-amd64` — the URL the README hands people
+— resolves. The version travels in the tag and in the binary. Relatedly, both
+the Makefile and the release workflow were passing `-X main.version` into a
+`main` package that declared no such variable, so the linker discarded it and no
+build could report which release it was; `tinkit --version` now works.
+
+### D4. Repo housekeeping — **mostly done**
+The `mkdir -p` in the release target — the line that created a literal `-p`
+directory whenever make fell through to `cmd.exe` on Windows — is gone; `go
+build` creates its own output directory. `checksums` falls back to `shasum`
+where coreutils is absent. A stale `tinkit.exe` and a `dist/` directory may
+still sit in a working copy; both are gitignored build output and neither is
+tracked.
 
 ---
 
 ## D. Test and fixture debt
 
-### E1. No golden files
-§14 and Phase 8 call for checked-in expected manifest and shard output compared
-field-for-field. The new integration tests assert structural invariants — that
-pointers resolve, archives are self-contained, output is byte-identical across
-runs — which is stronger than nothing but is not golden-file testing.
+### E1. No golden files ✅
+One checked-in expected `check` result per fixture, in
+`internal/engine/testdata/golden/`. `check` only, deliberately: it depends on no
+external tool, so the golden files stay meaningful in CI and on a machine that
+has never run `tinkit init`. Regenerate with `-update-golden`.
 
-### E2. Two fixtures missing
-`fixture-java-spring` (JVM ecosystem detection) and `fixture-polyglot-monorepo`
-(applicability under ambiguity) are specified in §14 and do not exist.
+### E2. Two fixtures missing ✅
+`fixture-java-spring` and `fixture-polyglot-monorepo` both exist. Building them
+was not a formality — it surfaced four real defects, because nothing in the
+repository had ever pointed Tinkit at Java: `security` and `call_graph` asked
+whether the repo was Python or JavaScript, the database category could not read
+JPA at all, Spring routes were published without their controller's base path,
+and TypeORM matched on `@Entity` alone.
 
-### E3. No speed benchmark
-§14 requires `check` to stay in single-digit seconds on ~100k LOC, and that
-structural classification not meaningfully change that budget. No benchmark
-exists. Current observed timings are sub-second on small fixtures, so there is
-headroom, but nothing guards it.
+### E3. No speed benchmark ✅
+`TestCheckSpeed_100kLOC` generates a ~100k LOC tree and holds `check` to §14's
+single-digit-second budget. Its first run said fifteen seconds. The profile put
+nearly two thirds of that inside `countLines` — one file open per source file,
+strictly serially, essentially all of it waiting on the filesystem. Counting now
+runs across a bounded worker pool, writing into a slice indexed by walk position
+so aggregation order does not depend on which goroutine finished first. 15.3s to
+1.5s.
 
-### E4. `cli` coverage is ~6%
-Thin glue, and the behaviour behind it is now covered by engine and tools
-integration tests — but the exit-code contract (§5: 0/1/2/3/4) has no test at the
-CLI boundary, and exit codes are what CI gates on.
-
----
-
-## E. Explicitly deferred (not blockers)
-
-Per design doc §16 and §17, out of scope for v1 by decision rather than oversight:
-MCP server, community detector plugins, incremental scanning mechanics, full
-CodeQL integration, manual `code_organization` override, monorepo sub-scanning,
-run-history pruning, branch-aware diffing, arbitrary tree scanning, graceful
-partial-result output, call-graph route-visibility metadata, and an upstream tool
-compatibility policy.
-
-Two of these are worth promoting early: **graceful partial results** (§17.6)
-matters more now that one broken adapter aborts an otherwise good scan, and an
-**upstream compatibility policy** (§17.8) is no longer theoretical — the
-osv-scanner v1→v2 CLI break and the Checkov shape mismatch are both instances of it.
+### E4. `cli` coverage is ~6% ✅
+The exit-code contract is now tested at two levels: a table over `ExitCodeFor`
+including an error wrapped twice through `fmt.Errorf`, and a process-level test
+that builds the binary and reads the code the shell actually sees. Codes 0, 1, 2
+and 4 are covered. Code 3 — stage failure — is exercised by the engine tests but
+not at the process boundary, because forcing a genuine tool failure
+deterministically needs a tool that is not guaranteed to be installed.
 
 ---
 
-## Suggested order
+## E. What is actually left
 
-1. **B2 Checkov parser** — one adapter, well diagnosed, unblocks a whole category.
-2. **B5 real fixtures for every adapter** — do this *with* B2 so the fix stays fixed, and it will likely surface the Semgrep and TruffleHog equivalents.
-3. **B3 ORM adapter** — path normalization and `__tablename__` are quick; types and relationships want C6.
-4. **B4 secret fixture** + the verified/unverified decision.
-5. **B1 Semgrep** — the design decision. Everything above is independent of it; nothing below is.
-6. **C2, C4, C5** — small spec-compliance corrections, roughly a day together.
-7. **D1 Docker + default lockfile** — needs B1 resolved first, since the image must bake in whatever the SAST answer turns out to be.
-8. **C1 call_graph sharding**, then **D2/D3**, then the remaining test debt.
+In rough order of value:
 
-Items 1–4 are the difference between "the pipeline runs" and "the output is
-trustworthy". Item 5 is the one real architectural decision left.
+1. **C6, tree-sitter.** The regex extractors are correct on what they recognize
+   and blind to everything else. This is the ceiling on the API and database
+   categories.
+2. **C1, a call-graph ruleset**, and then its sharding. Nothing downstream can
+   be built until edges exist.
+3. **Verify D1 and D2** by building the image and cutting a tag. Both are
+   written and neither has been run.
+4. **Graceful partial results (§17.6).** Still deferred, and still the right
+   call now that no single adapter can take a scan down — but a manifest that
+   can mix trustworthy and untrustworthy categories needs the vocabulary to say
+   which is which before it is worth having.
+5. **An upstream compatibility policy (§17.8).** No longer theoretical: the
+   osv-scanner v1→v2 CLI break, the Checkov output shape, Semgrep's
+   disappearance from GitHub releases, and TruffleHog's self-updating binary are
+   four instances in one codebase.
+
+Everything else on the original list — MCP server, community detector plugins,
+incremental scanning mechanics, full CodeQL, manual `code_organization`
+override, monorepo sub-scanning, run-history pruning, branch-aware diffing — is
+out of scope for v1 by decision, per §16 and §17.
+
+---
+
+## Appendix: the recurring cause
+
+Two failure modes account for most of what was fixed here, and both are worth
+naming because they will recur.
+
+**Parsers written against imagined output, unit-tested against the same
+invention.** OSV-Scanner, Checkov and TruffleHog all shipped structs no real
+tool has ever emitted, each with a passing test asserting the fiction. The fix
+is not "write better parsers"; it is that a parser's fixture must be captured
+from the tool, and a tool-backed adapter must be run against a real tool before
+it is believed.
+
+**Multiplicative cost that nobody measured.** The detector engine walked the
+tree once per rule — about ninety times, three minutes and seventeen seconds on
+a 13k-file repository. The SAST engine ran twice over the whole repository with
+identical arguments. Every scan paid half a minute probing tool versions. Line
+counting opened one file at a time, serially. None of these were subtle, and
+none were noticed until something measured them, which is what the speed test
+now does.
