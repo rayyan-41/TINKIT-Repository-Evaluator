@@ -117,7 +117,7 @@ func (e *Excluder) Matches(path string) bool {
 	if e == nil || len(e.patterns) == 0 {
 		return false
 	}
-	path = filepath.ToSlash(path)
+	path = Slash(path)
 	for _, re := range e.patterns {
 		if re.MatchString(path) {
 			return true

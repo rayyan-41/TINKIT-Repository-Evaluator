@@ -66,7 +66,6 @@ func evaluateCustomDetector(repoPath string, d config.CustomDetector, excluder *
 			for scanner.Scan() {
 				if re.MatchString(scanner.Text()) {
 					matched = true
-					relPath, _ := filepath.Rel(repoPath, path)
 					signals = append(signals, "content matched in: "+relPath)
 					return filepath.SkipAll
 				}

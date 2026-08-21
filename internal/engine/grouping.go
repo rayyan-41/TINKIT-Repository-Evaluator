@@ -2,10 +2,11 @@ package engine
 
 import (
 	"fmt"
-	"path/filepath"
+	"path"
 	"sort"
 	"strings"
 
+	"github.com/rayyan-41/Tinkit/internal/pathfilter"
 	"github.com/rayyan-41/Tinkit/internal/schema"
 )
 
@@ -177,7 +178,7 @@ func groupFindingsByDirectory(findings []schema.Finding) map[string][]schema.Fin
 // so that backslash-separated paths captured on Windows group identically to
 // forward-slash paths captured on Linux.
 func topLevelDir(file string) string {
-	dir := filepath.ToSlash(filepath.Dir(file))
+	dir := path.Dir(pathfilter.Slash(file))
 	if dir == "." || dir == "" || dir == "/" {
 		return "other"
 	}

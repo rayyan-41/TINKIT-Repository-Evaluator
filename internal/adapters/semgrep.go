@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"os/exec"
-	"path/filepath"
 	"strings"
 
+	"github.com/rayyan-41/Tinkit/internal/pathfilter"
 	"github.com/rayyan-41/Tinkit/internal/schema"
 	"github.com/rayyan-41/Tinkit/internal/tools"
 )
@@ -99,7 +99,7 @@ func parseSemgrepOutput(output []byte, repoPath, sourceTool string) ([]schema.Fi
 
 	var findings []schema.Finding
 	for _, r := range result.Results {
-		path := relativizeToolPath(repoPath, r.Path)
+		path := pathfilter.Relative(repoPath, r.Path)
 		snippet := r.CheckID + "|" + path
 		severity := semgrepSeverity(r.Extra.Severity)
 
@@ -169,23 +169,6 @@ func semgrepScanArgs(repoPath string, opts RunOptions, config string) []string {
 // rules directory or a pinned git ref, and the manifest records whichever was
 // used.
 const DefaultSecurityRules = "auto"
-
-// relativizeToolPath turns a tool's reported path into a repo-relative,
-// forward-slash path.
-//
-// Tools invoked with an absolute repo path echo it back in every finding, so
-// the output carried the scanning machine's directory layout -- which breaks
-// section 2.1's determinism as surely as a timestamp would, and makes the paths
-// useless to anyone reading the report on a different machine.
-func relativizeToolPath(repoPath, reported string) string {
-	if reported == "" {
-		return ""
-	}
-	if rel, err := filepath.Rel(repoPath, reported); err == nil && !strings.HasPrefix(rel, "..") {
-		return filepath.ToSlash(rel)
-	}
-	return filepath.ToSlash(reported)
-}
 
 // semgrepSeverity maps the engine's ERROR/WARNING/INFO scale onto the
 // high/medium/low bands the rest of Tinkit's output uses.

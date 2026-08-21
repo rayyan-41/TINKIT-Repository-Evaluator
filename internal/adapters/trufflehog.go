@@ -135,7 +135,7 @@ func parseTruffleHogOutput(output []byte, repoPath string) ([]schema.Finding, er
 
 		// CRITICAL: Never include the raw secret value in findings.
 		// Per §6.3: output is location pointer only.
-		file := relativizeToolPath(repoPath, result.SourceMetadata.Data.Filesystem.File)
+		file := pathfilter.Relative(repoPath, result.SourceMetadata.Data.Filesystem.File)
 		lineNum := result.SourceMetadata.Data.Filesystem.Line
 
 		verified := result.Verified

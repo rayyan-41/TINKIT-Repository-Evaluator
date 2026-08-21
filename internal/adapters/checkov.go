@@ -6,11 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 
+	"github.com/rayyan-41/Tinkit/internal/pathfilter"
 	"github.com/rayyan-41/Tinkit/internal/schema"
 	"github.com/rayyan-41/Tinkit/internal/tools"
 )
@@ -236,7 +236,7 @@ func normalizeCheckovPath(check checkovCheck) string {
 	if path == "" {
 		path = check.FileAbsPath
 	}
-	path = filepath.ToSlash(path)
+	path = pathfilter.Slash(path)
 	return strings.TrimPrefix(path, "/")
 }
 
@@ -312,7 +312,7 @@ var checkovSkipPathSafe = regexp.MustCompile(`^[A-Za-z0-9_./-]+$`)
 func checkovSkipPaths(patterns []string) []string {
 	out := make([]string, 0, len(patterns))
 	for _, p := range patterns {
-		p = strings.TrimSuffix(filepath.ToSlash(p), "/")
+		p = strings.TrimSuffix(pathfilter.Slash(p), "/")
 		if p == "" || !checkovSkipPathSafe.MatchString(p) {
 			continue
 		}

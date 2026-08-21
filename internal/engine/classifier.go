@@ -2,7 +2,7 @@ package engine
 
 import (
 	"os"
-	"path/filepath"
+	"path"
 	"sort"
 	"strings"
 
@@ -205,9 +205,9 @@ func ClusterByFilenameStem(repoPath string, excluder *pathfilter.Excluder) []Ste
 	return clusters
 }
 
-func extractStem(path string) string {
-	base := filepath.Base(path)
-	ext := filepath.Ext(base)
+func extractStem(file string) string {
+	base := path.Base(pathfilter.Slash(file))
+	ext := path.Ext(base)
 	stem := strings.TrimSuffix(base, ext)
 
 	stem = strings.TrimSuffix(stem, "_controller")
