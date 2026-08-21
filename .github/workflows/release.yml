@@ -27,6 +27,11 @@ jobs:
     name: Release
     runs-on: ubuntu-latest
     needs: test
+    permissions:
+      contents: write
+      # Keyless cosign signing exchanges this token for a short-lived
+      # Fulcio certificate.
+      id-token: write
     steps:
       - uses: actions/checkout@v4
 
@@ -44,6 +49,29 @@ jobs:
       - name: Generate checksums
         run: make checksums
 
+      # Sections 10 and 15 require an SBOM and a signature on every release.
+      # The SBOM is generated from the source tree rather than from one binary
+      # so it describes the Go module graph the whole set was built from.
+      - name: Generate SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: spdx-json
+          artifact-name: tinkit.spdx.json
+          output-file: dist/tinkit.spdx.json
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+
+      # Keyless signing: the certificate is bound to this workflow's OIDC
+      # identity, so there is no private key to hold. Signing checksums.txt
+      # covers every binary in the release through its hash, which is why the
+      # SBOM is hashed into it first.
+      - name: Sign checksums
+        run: |
+          sha256sum dist/tinkit.spdx.json >> dist/checksums.txt
+          cosign sign-blob --yes --output-signature dist/checksums.txt.sig --output-certificate dist/checksums.txt.pem dist/checksums.txt
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v1
         with:
@@ -51,11 +79,18 @@ jobs:
           files: |
             dist/tinkit-*
             dist/checksums.txt
+            dist/checksums.txt.sig
+            dist/checksums.txt.pem
+            dist/tinkit.spdx.json
 
   docker:
     name: Docker
     runs-on: ubuntu-latest
     needs: test
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
     steps:
       - uses: actions/checkout@v4
 
@@ -74,6 +109,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push
+        id: build
         uses: docker/build-push-action@v5
         with:
           context: .
@@ -85,3 +121,23 @@ jobs:
           tags: |
             ghcr.io/${{ github.repository }}:${{ steps.version.outputs.VERSION }}
             ghcr.io/${{ github.repository }}:latest
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+
+      # Signed by digest, not by tag: a tag can be repointed at a different
+      # image after the fact, a digest cannot.
+      - name: Sign image
+        run: cosign sign --yes ghcr.io/${{ github.repository }}@${{ steps.build.outputs.digest }}
+
+      - name: Generate and attach image SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          image: ghcr.io/${{ github.repository }}@${{ steps.build.outputs.digest }}
+          format: spdx-json
+          artifact-name: tinkit-image.spdx.json
+          output-file: image.spdx.json
+
+      - name: Attest image SBOM
+        run: |
+          cosign attest --yes --type spdxjson --predicate image.spdx.json ghcr.io/${{ github.repository }}@${{ steps.build.outputs.digest }}
