@@ -12,3 +12,9 @@ fixtures/**/tinkit.json
 fixtures/**/tinkit.md
 fixtures/**/tinkit.lock
 fixtures/**/tinkit.config
+
+# Test binaries and profiles left behind by `go test -cpuprofile` and friends.
+*.test
+*.test.exe
+*.prof
+coverage.out
