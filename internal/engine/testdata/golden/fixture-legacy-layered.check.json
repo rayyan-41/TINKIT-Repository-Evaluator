@@ -1,0 +1,141 @@
+{
+  "tinkit_schema_version": "1.0.0",
+  "check_id": "",
+  "generated_at": "",
+  "duration_ms": 0,
+  "repo": {
+    "path": "",
+    "commit_sha": "",
+    "branch": "",
+    "is_dirty": false
+  },
+  "stats": {
+    "total_files": 6,
+    "total_loc": 38,
+    "languages": [
+      {
+        "name": "Python",
+        "loc": 38,
+        "file_count": 6,
+        "percent": 100
+      }
+    ],
+    "largest_files": [
+      {
+        "path": "controllers/auth_controller.py",
+        "loc": 11
+      },
+      {
+        "path": "models/user.py",
+        "loc": 9
+      },
+      {
+        "path": "controllers/payment_controller.py",
+        "loc": 7
+      },
+      {
+        "path": "services/auth_service.py",
+        "loc": 6
+      },
+      {
+        "path": "services/payment_service.py",
+        "loc": 3
+      },
+      {
+        "path": "views/user_view.py",
+        "loc": 2
+      }
+    ],
+    "directory_depth": 1
+  },
+  "frameworks_detected": [
+    {
+      "name": "FastAPI",
+      "category": "api",
+      "confidence": "high",
+      "signals": [
+        "import pattern matched: from fastapi import"
+      ]
+    },
+    {
+      "name": "SQLAlchemy",
+      "category": "db",
+      "confidence": "high",
+      "signals": [
+        "import pattern matched: from sqlalchemy import"
+      ]
+    },
+    {
+      "name": "Python",
+      "category": "language",
+      "confidence": "high",
+      "signals": [
+        "files with extension .py found"
+      ]
+    }
+  ],
+  "code_organization": {
+    "style": "layer_organized",
+    "confidence": "high",
+    "signals": [
+      "top-level dirs matched technical-layer dictionary: controllers, models, services, views"
+    ],
+    "recommended_grouping_strategy": {
+      "api": "filename_stem_cluster",
+      "call_graph": "filename_stem_cluster",
+      "database": "filename_stem_cluster"
+    }
+  },
+  "applicability": {
+    "api": {
+      "status": "applicable",
+      "tools": [
+        "openapi-native"
+      ],
+      "reason": "web framework detected"
+    },
+    "call_graph": {
+      "status": "applicable",
+      "tools": [
+        "opengrep"
+      ],
+      "reason": "code detected"
+    },
+    "db": {
+      "status": "applicable",
+      "tools": [
+        "orm-introspect"
+      ],
+      "reason": "ORM detected"
+    },
+    "platforms": {
+      "status": "not_applicable",
+      "tools": null,
+      "reason": "no IaC files detected"
+    },
+    "sca": {
+      "status": "not_applicable",
+      "tools": null,
+      "reason": "no manifest files found"
+    },
+    "secrets": {
+      "status": "applicable",
+      "tools": [
+        "trufflehog"
+      ],
+      "reason": "always applicable"
+    },
+    "security": {
+      "status": "applicable",
+      "tools": [
+        "opengrep"
+      ],
+      "reason": "code detected"
+    }
+  },
+  "estimate": {
+    "recommended_mode": "complete",
+    "estimated_duration_seconds": 0,
+    "reasoning": "repo under 100k LOC; full-depth run is feasible"
+  }
+}

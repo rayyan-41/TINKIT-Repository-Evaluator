@@ -1,0 +1,88 @@
+{
+  "tinkit_schema_version": "1.0.0",
+  "check_id": "",
+  "generated_at": "",
+  "duration_ms": 0,
+  "repo": {
+    "path": "",
+    "commit_sha": "",
+    "branch": "",
+    "is_dirty": false
+  },
+  "stats": {
+    "total_files": 2,
+    "total_loc": 0,
+    "languages": null,
+    "largest_files": null,
+    "directory_depth": 0
+  },
+  "frameworks_detected": [
+    {
+      "name": "Terraform",
+      "category": "platforms",
+      "confidence": "high",
+      "signals": [
+        "files with extension .tf found",
+        "import pattern matched: resource \""
+      ]
+    }
+  ],
+  "code_organization": {
+    "style": "flat",
+    "confidence": "high",
+    "signals": [
+      "no top-level directories found"
+    ],
+    "recommended_grouping_strategy": {
+      "api": "size_pagination",
+      "call_graph": "size_pagination",
+      "database": "size_pagination"
+    }
+  },
+  "applicability": {
+    "api": {
+      "status": "not_applicable",
+      "tools": null,
+      "reason": "no web framework detected"
+    },
+    "call_graph": {
+      "status": "not_applicable",
+      "tools": null,
+      "reason": "no source files detected"
+    },
+    "db": {
+      "status": "not_applicable",
+      "tools": null,
+      "reason": "no ORM detected"
+    },
+    "platforms": {
+      "status": "applicable",
+      "tools": [
+        "checkov"
+      ],
+      "reason": "IaC files detected"
+    },
+    "sca": {
+      "status": "not_applicable",
+      "tools": null,
+      "reason": "no manifest files found"
+    },
+    "secrets": {
+      "status": "applicable",
+      "tools": [
+        "trufflehog"
+      ],
+      "reason": "always applicable"
+    },
+    "security": {
+      "status": "not_applicable",
+      "tools": null,
+      "reason": "no source files detected"
+    }
+  },
+  "estimate": {
+    "recommended_mode": "complete",
+    "estimated_duration_seconds": 0,
+    "reasoning": "repo under 100k LOC; full-depth run is feasible"
+  }
+}

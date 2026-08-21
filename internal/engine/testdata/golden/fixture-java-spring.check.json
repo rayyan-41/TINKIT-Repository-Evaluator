@@ -1,0 +1,150 @@
+{
+  "tinkit_schema_version": "1.0.0",
+  "check_id": "",
+  "generated_at": "",
+  "duration_ms": 0,
+  "repo": {
+    "path": "",
+    "commit_sha": "",
+    "branch": "",
+    "is_dirty": false
+  },
+  "stats": {
+    "total_files": 7,
+    "total_loc": 148,
+    "languages": [
+      {
+        "name": "Java",
+        "loc": 148,
+        "file_count": 5,
+        "percent": 100
+      }
+    ],
+    "largest_files": [
+      {
+        "path": "src/main/java/com/example/demo/auth/AuthController.java",
+        "loc": 44
+      },
+      {
+        "path": "src/main/java/com/example/demo/orders/OrderController.java",
+        "loc": 33
+      },
+      {
+        "path": "src/main/java/com/example/demo/auth/User.java",
+        "loc": 32
+      },
+      {
+        "path": "src/main/java/com/example/demo/orders/Order.java",
+        "loc": 28
+      },
+      {
+        "path": "src/main/java/com/example/demo/DemoApplication.java",
+        "loc": 11
+      }
+    ],
+    "directory_depth": 7
+  },
+  "frameworks_detected": [
+    {
+      "name": "Spring Boot",
+      "category": "api",
+      "confidence": "high",
+      "signals": [
+        "import pattern matched: org.springframework.boot",
+        "import pattern matched: @SpringBootApplication"
+      ]
+    },
+    {
+      "name": "Hibernate",
+      "category": "db",
+      "confidence": "high",
+      "signals": [
+        "import pattern matched: @Entity",
+        "import pattern matched: @Table"
+      ]
+    },
+    {
+      "name": "Java",
+      "category": "language",
+      "confidence": "high",
+      "signals": [
+        "files with extension .java found",
+        "manifest found: pom.xml"
+      ]
+    },
+    {
+      "name": "Maven",
+      "category": "sca",
+      "confidence": "high",
+      "signals": [
+        "manifest found: pom.xml"
+      ]
+    }
+  ],
+  "code_organization": {
+    "style": "flat",
+    "confidence": "low",
+    "signals": [
+      "no clear organizational pattern in top-level directories"
+    ],
+    "recommended_grouping_strategy": {
+      "api": "size_pagination",
+      "call_graph": "size_pagination",
+      "database": "size_pagination"
+    }
+  },
+  "applicability": {
+    "api": {
+      "status": "applicable",
+      "tools": [
+        "openapi-native"
+      ],
+      "reason": "web framework detected"
+    },
+    "call_graph": {
+      "status": "applicable",
+      "tools": [
+        "opengrep"
+      ],
+      "reason": "code detected"
+    },
+    "db": {
+      "status": "applicable",
+      "tools": [
+        "orm-introspect"
+      ],
+      "reason": "ORM detected"
+    },
+    "platforms": {
+      "status": "not_applicable",
+      "tools": null,
+      "reason": "no IaC files detected"
+    },
+    "sca": {
+      "status": "applicable",
+      "tools": [
+        "osv-scanner"
+      ],
+      "reason": "manifest files found"
+    },
+    "secrets": {
+      "status": "applicable",
+      "tools": [
+        "trufflehog"
+      ],
+      "reason": "always applicable"
+    },
+    "security": {
+      "status": "applicable",
+      "tools": [
+        "opengrep"
+      ],
+      "reason": "code detected"
+    }
+  },
+  "estimate": {
+    "recommended_mode": "complete",
+    "estimated_duration_seconds": 0,
+    "reasoning": "repo under 100k LOC; full-depth run is feasible"
+  }
+}

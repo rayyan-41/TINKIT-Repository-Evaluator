@@ -5,8 +5,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -124,11 +126,47 @@ func getRepoInfo(repoPath string) schema.RepoInfo {
 	return info
 }
 
+// countedFile is one source file and its line count.
+type countedFile struct {
+	rel  string
+	lang string
+	loc  int
+}
+
+// statsWorkers bounds the parallel line count. The work is one open, one
+// streamed read and one close per file, so it is dominated by syscall latency
+// rather than by CPU, and oversubscribing the cores is what actually keeps the
+// disk busy. It is capped because a repository with a hundred thousand files
+// should not open a hundred thousand handles at once.
+func statsWorkers() int {
+	n := runtime.NumCPU() * 4
+	if n < 4 {
+		n = 4
+	}
+	if n > 64 {
+		n = 64
+	}
+	return n
+}
+
 func computeStats(repoPath string, excluder *pathfilter.Excluder) (schema.RepoStats, error) {
 	stats := schema.RepoStats{}
 	langMap := make(map[string]*schema.Language)
 	var largestFiles []schema.LargestFile
 	maxDepth := 0
+
+	// The walk collects paths and the counting happens afterwards, in parallel.
+	// Counting inline made `check` a strictly serial sequence of one file open
+	// per source file, which on a 100k-LOC tree took fifteen seconds against
+	// section 14's single-digit-second budget -- and the profile put nearly two
+	// thirds of the whole run inside countLines, essentially all of it waiting
+	// on the filesystem rather than doing work.
+	type pending struct {
+		rel  string
+		path string
+		lang string
+	}
+	var queue []pending
 
 	err := walkRepo(repoPath, excluder, func(relPath, path string, info os.FileInfo) error {
 		depth := strings.Count(relPath, "/")
@@ -138,38 +176,69 @@ func computeStats(repoPath string, excluder *pathfilter.Excluder) (schema.RepoSt
 
 		stats.TotalFiles++
 
-		ext := filepath.Ext(path)
-		lang := extensionToLanguage(ext)
+		lang := extensionToLanguage(filepath.Ext(path))
 		if lang == "" {
 			return nil
 		}
 
-		loc, err := countLines(path)
-		if err != nil {
-			return nil
-		}
-
-		stats.TotalLOC += loc
-
-		if _, ok := langMap[lang]; !ok {
-			langMap[lang] = &schema.Language{Name: lang}
-		}
-		langMap[lang].LOC += loc
-		langMap[lang].FileCount++
-
-		if len(largestFiles) < 10 || loc > largestFiles[len(largestFiles)-1].LOC {
-			largestFiles = append(largestFiles, schema.LargestFile{Path: relPath, LOC: loc})
-			if len(largestFiles) > 10 {
-				sortLargestFiles(largestFiles)
-				largestFiles = largestFiles[:10]
-			}
-		}
-
+		queue = append(queue, pending{rel: relPath, path: path, lang: lang})
 		return nil
 	})
 
 	if err != nil {
 		return stats, err
+	}
+
+	// Results are written to a slice indexed by position, not appended from the
+	// workers, so the aggregation below sees the same order on every run
+	// regardless of which goroutine finished first (section 2.1).
+	counted := make([]countedFile, len(queue))
+	var wg sync.WaitGroup
+	next := make(chan int)
+
+	go func() {
+		for i := range queue {
+			next <- i
+		}
+		close(next)
+	}()
+
+	for w := 0; w < statsWorkers(); w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range next {
+				loc, err := countLines(queue[i].path)
+				if err != nil {
+					// An unreadable file is not counted, exactly as before.
+					continue
+				}
+				counted[i] = countedFile{rel: queue[i].rel, lang: queue[i].lang, loc: loc}
+			}
+		}()
+	}
+	wg.Wait()
+
+	for _, c := range counted {
+		if c.lang == "" {
+			continue
+		}
+
+		stats.TotalLOC += c.loc
+
+		if _, ok := langMap[c.lang]; !ok {
+			langMap[c.lang] = &schema.Language{Name: c.lang}
+		}
+		langMap[c.lang].LOC += c.loc
+		langMap[c.lang].FileCount++
+
+		if len(largestFiles) < 10 || c.loc > largestFiles[len(largestFiles)-1].LOC {
+			largestFiles = append(largestFiles, schema.LargestFile{Path: c.rel, LOC: c.loc})
+			if len(largestFiles) > 10 {
+				sortLargestFiles(largestFiles)
+				largestFiles = largestFiles[:10]
+			}
+		}
 	}
 
 	stats.DirectoryDepth = maxDepth

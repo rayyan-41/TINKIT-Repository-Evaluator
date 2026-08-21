@@ -1,0 +1,126 @@
+{
+  "tinkit_schema_version": "1.0.0",
+  "check_id": "",
+  "generated_at": "",
+  "duration_ms": 0,
+  "repo": {
+    "path": "",
+    "commit_sha": "",
+    "branch": "",
+    "is_dirty": false
+  },
+  "stats": {
+    "total_files": 3,
+    "total_loc": 10,
+    "languages": [
+      {
+        "name": "Python",
+        "loc": 10,
+        "file_count": 2,
+        "percent": 100
+      }
+    ],
+    "largest_files": [
+      {
+        "path": "app.py",
+        "loc": 7
+      },
+      {
+        "path": "subfolder/manage.py",
+        "loc": 3
+      }
+    ],
+    "directory_depth": 1
+  },
+  "frameworks_detected": [
+    {
+      "name": "FastAPI",
+      "category": "api",
+      "confidence": "high",
+      "signals": [
+        "import pattern matched: from fastapi import"
+      ]
+    },
+    {
+      "name": "Python",
+      "category": "language",
+      "confidence": "high",
+      "signals": [
+        "files with extension .py found",
+        "manifest found: requirements.txt"
+      ]
+    },
+    {
+      "name": "pip",
+      "category": "sca",
+      "confidence": "high",
+      "signals": [
+        "manifest found: requirements.txt"
+      ]
+    }
+  ],
+  "code_organization": {
+    "style": "flat",
+    "confidence": "low",
+    "signals": [
+      "no clear organizational pattern in top-level directories"
+    ],
+    "recommended_grouping_strategy": {
+      "api": "size_pagination",
+      "call_graph": "size_pagination",
+      "database": "size_pagination"
+    }
+  },
+  "applicability": {
+    "api": {
+      "status": "applicable",
+      "tools": [
+        "openapi-native"
+      ],
+      "reason": "web framework detected"
+    },
+    "call_graph": {
+      "status": "applicable",
+      "tools": [
+        "opengrep"
+      ],
+      "reason": "code detected"
+    },
+    "db": {
+      "status": "not_applicable",
+      "tools": null,
+      "reason": "no ORM detected"
+    },
+    "platforms": {
+      "status": "not_applicable",
+      "tools": null,
+      "reason": "no IaC files detected"
+    },
+    "sca": {
+      "status": "applicable",
+      "tools": [
+        "osv-scanner"
+      ],
+      "reason": "manifest files found"
+    },
+    "secrets": {
+      "status": "applicable",
+      "tools": [
+        "trufflehog"
+      ],
+      "reason": "always applicable"
+    },
+    "security": {
+      "status": "applicable",
+      "tools": [
+        "opengrep"
+      ],
+      "reason": "code detected"
+    }
+  },
+  "estimate": {
+    "recommended_mode": "complete",
+    "estimated_duration_seconds": 0,
+    "reasoning": "repo under 100k LOC; full-depth run is feasible"
+  }
+}

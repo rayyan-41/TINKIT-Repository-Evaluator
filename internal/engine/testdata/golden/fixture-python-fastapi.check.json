@@ -1,0 +1,155 @@
+{
+  "tinkit_schema_version": "1.0.0",
+  "check_id": "",
+  "generated_at": "",
+  "duration_ms": 0,
+  "repo": {
+    "path": "",
+    "commit_sha": "",
+    "branch": "",
+    "is_dirty": false
+  },
+  "stats": {
+    "total_files": 6,
+    "total_loc": 69,
+    "languages": [
+      {
+        "name": "Python",
+        "loc": 69,
+        "file_count": 4,
+        "percent": 100
+      }
+    ],
+    "largest_files": [
+      {
+        "path": "auth/routes.py",
+        "loc": 35
+      },
+      {
+        "path": "auth/models.py",
+        "loc": 12
+      },
+      {
+        "path": "main.py",
+        "loc": 11
+      },
+      {
+        "path": "payments/routes.py",
+        "loc": 11
+      }
+    ],
+    "directory_depth": 1
+  },
+  "frameworks_detected": [
+    {
+      "name": "FastAPI",
+      "category": "api",
+      "confidence": "high",
+      "signals": [
+        "import pattern matched: from fastapi import",
+        "file found: main.py"
+      ]
+    },
+    {
+      "name": "SQLAlchemy",
+      "category": "db",
+      "confidence": "high",
+      "signals": [
+        "import pattern matched: from sqlalchemy import"
+      ]
+    },
+    {
+      "name": "Python",
+      "category": "language",
+      "confidence": "high",
+      "signals": [
+        "files with extension .py found",
+        "manifest found: requirements.txt"
+      ]
+    },
+    {
+      "name": "Dockerfile",
+      "category": "platforms",
+      "confidence": "high",
+      "signals": [
+        "file found: Dockerfile"
+      ]
+    },
+    {
+      "name": "pip",
+      "category": "sca",
+      "confidence": "high",
+      "signals": [
+        "manifest found: requirements.txt"
+      ]
+    }
+  ],
+  "code_organization": {
+    "style": "domain_organized",
+    "confidence": "medium",
+    "signals": [
+      "top-level dirs look like business concepts: auth, payments"
+    ],
+    "recommended_grouping_strategy": {
+      "api": "directory_prefix",
+      "call_graph": "directory_prefix",
+      "database": "directory_prefix"
+    }
+  },
+  "applicability": {
+    "api": {
+      "status": "applicable",
+      "tools": [
+        "openapi-native"
+      ],
+      "reason": "web framework detected"
+    },
+    "call_graph": {
+      "status": "applicable",
+      "tools": [
+        "opengrep"
+      ],
+      "reason": "code detected"
+    },
+    "db": {
+      "status": "applicable",
+      "tools": [
+        "orm-introspect"
+      ],
+      "reason": "ORM detected"
+    },
+    "platforms": {
+      "status": "applicable",
+      "tools": [
+        "checkov"
+      ],
+      "reason": "IaC files detected"
+    },
+    "sca": {
+      "status": "applicable",
+      "tools": [
+        "osv-scanner"
+      ],
+      "reason": "manifest files found"
+    },
+    "secrets": {
+      "status": "applicable",
+      "tools": [
+        "trufflehog"
+      ],
+      "reason": "always applicable"
+    },
+    "security": {
+      "status": "applicable",
+      "tools": [
+        "opengrep"
+      ],
+      "reason": "code detected"
+    }
+  },
+  "estimate": {
+    "recommended_mode": "complete",
+    "estimated_duration_seconds": 0,
+    "reasoning": "repo under 100k LOC; full-depth run is feasible"
+  }
+}

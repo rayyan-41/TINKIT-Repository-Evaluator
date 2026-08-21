@@ -1,0 +1,116 @@
+{
+  "tinkit_schema_version": "1.0.0",
+  "check_id": "",
+  "generated_at": "",
+  "duration_ms": 0,
+  "repo": {
+    "path": "",
+    "commit_sha": "",
+    "branch": "",
+    "is_dirty": false
+  },
+  "stats": {
+    "total_files": 3,
+    "total_loc": 12,
+    "languages": [
+      {
+        "name": "Go",
+        "loc": 12,
+        "file_count": 2,
+        "percent": 100
+      }
+    ],
+    "largest_files": [
+      {
+        "path": "main.go",
+        "loc": 7
+      },
+      {
+        "path": "utils.go",
+        "loc": 5
+      }
+    ],
+    "directory_depth": 0
+  },
+  "frameworks_detected": [
+    {
+      "name": "Go",
+      "category": "language",
+      "confidence": "high",
+      "signals": [
+        "files with extension .go found",
+        "manifest found: go.mod"
+      ]
+    },
+    {
+      "name": "Go modules",
+      "category": "sca",
+      "confidence": "high",
+      "signals": [
+        "manifest found: go.mod"
+      ]
+    }
+  ],
+  "code_organization": {
+    "style": "flat",
+    "confidence": "high",
+    "signals": [
+      "no top-level directories found"
+    ],
+    "recommended_grouping_strategy": {
+      "api": "size_pagination",
+      "call_graph": "size_pagination",
+      "database": "size_pagination"
+    }
+  },
+  "applicability": {
+    "api": {
+      "status": "not_applicable",
+      "tools": null,
+      "reason": "no web framework detected"
+    },
+    "call_graph": {
+      "status": "applicable",
+      "tools": [
+        "opengrep"
+      ],
+      "reason": "code detected"
+    },
+    "db": {
+      "status": "not_applicable",
+      "tools": null,
+      "reason": "no ORM detected"
+    },
+    "platforms": {
+      "status": "not_applicable",
+      "tools": null,
+      "reason": "no IaC files detected"
+    },
+    "sca": {
+      "status": "applicable",
+      "tools": [
+        "osv-scanner"
+      ],
+      "reason": "manifest files found"
+    },
+    "secrets": {
+      "status": "applicable",
+      "tools": [
+        "trufflehog"
+      ],
+      "reason": "always applicable"
+    },
+    "security": {
+      "status": "applicable",
+      "tools": [
+        "opengrep"
+      ],
+      "reason": "code detected"
+    }
+  },
+  "estimate": {
+    "recommended_mode": "complete",
+    "estimated_duration_seconds": 0,
+    "reasoning": "repo under 100k LOC; full-depth run is feasible"
+  }
+}

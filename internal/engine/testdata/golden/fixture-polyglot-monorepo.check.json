@@ -1,0 +1,252 @@
+{
+  "tinkit_schema_version": "1.0.0",
+  "check_id": "",
+  "generated_at": "",
+  "duration_ms": 0,
+  "repo": {
+    "path": "",
+    "commit_sha": "",
+    "branch": "",
+    "is_dirty": false
+  },
+  "stats": {
+    "total_files": 14,
+    "total_loc": 160,
+    "languages": [
+      {
+        "name": "Java",
+        "loc": 68,
+        "file_count": 3,
+        "percent": 42.5
+      },
+      {
+        "name": "Python",
+        "loc": 58,
+        "file_count": 3,
+        "percent": 36.25
+      },
+      {
+        "name": "JavaScript",
+        "loc": 34,
+        "file_count": 2,
+        "percent": 21.25
+      }
+    ],
+    "largest_files": [
+      {
+        "path": "services/api-python/auth/routes.py",
+        "loc": 35
+      },
+      {
+        "path": "services/billing-java/src/main/java/com/example/billing/OrderController.java",
+        "loc": 33
+      },
+      {
+        "path": "services/billing-java/src/main/java/com/example/billing/Order.java",
+        "loc": 24
+      },
+      {
+        "path": "services/web-node/auth/routes.js",
+        "loc": 20
+      },
+      {
+        "path": "services/web-node/app.js",
+        "loc": 14
+      },
+      {
+        "path": "services/api-python/auth/models.py",
+        "loc": 12
+      },
+      {
+        "path": "services/api-python/main.py",
+        "loc": 11
+      },
+      {
+        "path": "services/billing-java/src/main/java/com/example/billing/BillingApplication.java",
+        "loc": 11
+      }
+    ],
+    "directory_depth": 8
+  },
+  "frameworks_detected": [
+    {
+      "name": "Express",
+      "category": "api",
+      "confidence": "high",
+      "signals": [
+        "import pattern matched: require('express')"
+      ]
+    },
+    {
+      "name": "FastAPI",
+      "category": "api",
+      "confidence": "high",
+      "signals": [
+        "import pattern matched: from fastapi import",
+        "file found: services/api-python/main.py"
+      ]
+    },
+    {
+      "name": "Spring Boot",
+      "category": "api",
+      "confidence": "high",
+      "signals": [
+        "import pattern matched: org.springframework.boot",
+        "import pattern matched: @SpringBootApplication"
+      ]
+    },
+    {
+      "name": "Hibernate",
+      "category": "db",
+      "confidence": "high",
+      "signals": [
+        "import pattern matched: @Entity",
+        "import pattern matched: @Table"
+      ]
+    },
+    {
+      "name": "Prisma",
+      "category": "db",
+      "confidence": "high",
+      "signals": [
+        "import pattern matched: @prisma/client"
+      ]
+    },
+    {
+      "name": "SQLAlchemy",
+      "category": "db",
+      "confidence": "high",
+      "signals": [
+        "import pattern matched: from sqlalchemy import"
+      ]
+    },
+    {
+      "name": "Java",
+      "category": "language",
+      "confidence": "high",
+      "signals": [
+        "files with extension .java found",
+        "manifest found: services/billing-java/pom.xml"
+      ]
+    },
+    {
+      "name": "JavaScript",
+      "category": "language",
+      "confidence": "high",
+      "signals": [
+        "files with extension .js found",
+        "manifest found: services/web-node/package.json"
+      ]
+    },
+    {
+      "name": "Python",
+      "category": "language",
+      "confidence": "high",
+      "signals": [
+        "files with extension .py found",
+        "manifest found: services/api-python/requirements.txt"
+      ]
+    },
+    {
+      "name": "Terraform",
+      "category": "platforms",
+      "confidence": "high",
+      "signals": [
+        "files with extension .tf found",
+        "import pattern matched: resource \""
+      ]
+    },
+    {
+      "name": "Maven",
+      "category": "sca",
+      "confidence": "high",
+      "signals": [
+        "manifest found: services/billing-java/pom.xml"
+      ]
+    },
+    {
+      "name": "npm",
+      "category": "sca",
+      "confidence": "high",
+      "signals": [
+        "manifest found: services/web-node/package.json"
+      ]
+    },
+    {
+      "name": "pip",
+      "category": "sca",
+      "confidence": "high",
+      "signals": [
+        "manifest found: services/api-python/requirements.txt"
+      ]
+    }
+  ],
+  "code_organization": {
+    "style": "flat",
+    "confidence": "low",
+    "signals": [
+      "no clear organizational pattern in top-level directories"
+    ],
+    "recommended_grouping_strategy": {
+      "api": "size_pagination",
+      "call_graph": "size_pagination",
+      "database": "size_pagination"
+    }
+  },
+  "applicability": {
+    "api": {
+      "status": "applicable",
+      "tools": [
+        "openapi-native"
+      ],
+      "reason": "web framework detected"
+    },
+    "call_graph": {
+      "status": "applicable",
+      "tools": [
+        "opengrep"
+      ],
+      "reason": "code detected"
+    },
+    "db": {
+      "status": "applicable",
+      "tools": [
+        "orm-introspect"
+      ],
+      "reason": "ORM detected"
+    },
+    "platforms": {
+      "status": "applicable",
+      "tools": [
+        "checkov"
+      ],
+      "reason": "IaC files detected"
+    },
+    "sca": {
+      "status": "applicable",
+      "tools": [
+        "osv-scanner"
+      ],
+      "reason": "manifest files found"
+    },
+    "secrets": {
+      "status": "applicable",
+      "tools": [
+        "trufflehog"
+      ],
+      "reason": "always applicable"
+    },
+    "security": {
+      "status": "applicable",
+      "tools": [
+        "opengrep"
+      ],
+      "reason": "code detected"
+    }
+  },
+  "estimate": {
+    "recommended_mode": "complete",
+    "estimated_duration_seconds": 0,
+    "reasoning": "repo under 100k LOC; full-depth run is feasible"
+  }
+}
