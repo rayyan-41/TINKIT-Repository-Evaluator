@@ -230,14 +230,3 @@ func extractStem(path string) string {
 	}
 	return stem
 }
-
-func shouldSkipDir(path string) bool {
-	base := filepath.Base(path)
-	skipDirs := []string{".git", "node_modules", "vendor", ".tinkit", "__pycache__", ".venv", "venv"}
-	for _, d := range skipDirs {
-		if base == d {
-			return true
-		}
-	}
-	return false
-}

@@ -86,7 +86,7 @@ func (e *SignalEvaluator) index() {
 			if rel == "." {
 				return nil
 			}
-			if shouldSkipDir(path) || e.excluder.Matches(rel) {
+			if pathfilter.SkipDir(path) || e.excluder.Matches(rel) {
 				return filepath.SkipDir
 			}
 			e.dirs[info.Name()] = true
@@ -285,17 +285,6 @@ func (e *SignalEvaluator) evaluateDirectoryName(name string) (bool, string, erro
 		return true, "directory found: " + name, nil
 	}
 	return false, "", nil
-}
-
-func shouldSkipDir(path string) bool {
-	base := filepath.Base(path)
-	skipDirs := []string{".git", "node_modules", "vendor", ".tinkit", "__pycache__", ".venv", "venv"}
-	for _, d := range skipDirs {
-		if base == d {
-			return true
-		}
-	}
-	return false
 }
 
 func isTextFile(path string) bool {

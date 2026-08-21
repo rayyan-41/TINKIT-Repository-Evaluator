@@ -89,6 +89,14 @@ func categoryDetailText(name string, cat schema.CategoryInfo) string {
 	case "secrets":
 		return fmt.Sprintf("%d findings", cat.TotalFindings)
 	case "dependencies":
+		// "in N packages" counts the packages carrying vulnerabilities, not the
+		// packages scanned: osv-scanner names only the vulnerable ones, so a
+		// total is not something Tinkit knows. Saying "0 packages" about a
+		// repository whose lockfile had just been read and cleared claimed a
+		// fact no tool established.
+		if cat.TotalPackages == 0 {
+			return fmt.Sprintf("%d vulnerabilities", cat.TotalFindings)
+		}
 		return fmt.Sprintf("%d vulnerabilities in %d packages", cat.TotalFindings, cat.TotalPackages)
 	case "platforms":
 		return fmt.Sprintf("%d findings", cat.TotalFindings)

@@ -3,24 +3,43 @@ package pathfilter
 import (
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 )
 
-// alwaysExcluded are directories no analysis tool should ever descend into.
+// EffectiveExcludes combines the user's configured exclusions with the ones
+// Tinkit always applies, preserving order and dropping duplicates.
 //
-// .tinkit is the load-bearing one: `tinkit init` fills .tinkit/bin with tool
+// The always-applied set is skipDirNames, rendered as "<name>/" patterns. The
+// trailing separator is what keeps "dist/" from also excluding
+// redistribute.py, since Excluder matches unanchored.
+//
+// This is the same list the in-process walkers prune with, and it has to be,
+// because these patterns are what the external tools are told to skip. When it
+// was not -- when the tools were handed only .tinkit, .git and the user's own
+// exclusions -- TruffleHog reported thirty-eight secrets on a real repository
+// and every one of them came out of .venv, .mypy_cache or __pycache__:
+// directories every in-process walker had already decided were not part of the
+// codebase. The output was noise, and producing it cost the time to read a
+// third of a gigabyte of vendored dependencies.
+//
+// .tinkit is the load-bearing entry: `tinkit init` fills .tinkit/bin with tool
 // binaries tens of megabytes each, and .tinkit/latest with Tinkit's own output.
 // Feeding those back to the tools is at best wasted work and at worst fatal --
 // checkov crashes outright when it walks its own PyInstaller executable, so on
 // any repo where init had been run the platforms stage failed every time.
-var alwaysExcluded = []string{".tinkit", ".git"}
-
-// EffectiveExcludes combines the user's configured exclusions with the ones
-// Tinkit always applies, preserving order and dropping duplicates.
 func EffectiveExcludes(configured []string) []string {
-	seen := make(map[string]bool, len(configured)+len(alwaysExcluded))
-	out := make([]string, 0, len(configured)+len(alwaysExcluded))
-	for _, p := range append(append([]string{}, alwaysExcluded...), configured...) {
+	always := make([]string, 0, len(skipDirNames))
+	for name := range skipDirNames {
+		always = append(always, name+"/")
+	}
+	// Deterministic order: these end up on tool command lines, and section 2.1
+	// makes the command a scan runs part of what has to be reproducible.
+	sort.Strings(always)
+
+	seen := make(map[string]bool, len(configured)+len(always))
+	out := make([]string, 0, len(configured)+len(always))
+	for _, p := range append(always, configured...) {
 		if p == "" || seen[p] {
 			continue
 		}
@@ -105,4 +124,49 @@ func (e *Excluder) Matches(path string) bool {
 		}
 	}
 	return false
+}
+
+// skipDirNames are directory names no analysis walk descends into, matched by
+// base name at any depth.
+//
+// This list lived in three places -- the engine walk, the detector evaluator
+// and the adapters -- and the three had drifted apart: the adapters skipped
+// site-packages, dist and build and the other two did not. So a vendored
+// dependency tree was excluded from every finding but still counted toward the
+// repository's line totals and language breakdown, and the same repo described
+// itself differently depending on which stage was asked.
+//
+// These are caches and build output rather than a judgement about the code. A
+// repository that genuinely keeps sources in one of them can say so, but not
+// yet: config `exclude` only adds. That is a real limitation and the reason the
+// list stays short and uncontroversial rather than growing to cover every
+// build tool.
+var skipDirNames = map[string]bool{
+	".git":          true,
+	".tinkit":       true,
+	".hg":           true,
+	".svn":          true,
+	".idea":         true,
+	".vscode":       true,
+	".tox":          true,
+	".gradle":       true,
+	".next":         true,
+	".nuxt":         true,
+	".mypy_cache":   true,
+	".pytest_cache": true,
+	".ruff_cache":   true,
+	"node_modules":  true,
+	"vendor":        true,
+	"__pycache__":   true,
+	".venv":         true,
+	"venv":          true,
+	"site-packages": true,
+	"dist":          true,
+	"build":         true,
+	"target":        true,
+}
+
+// SkipDir reports whether a directory should never be descended into.
+func SkipDir(path string) bool {
+	return skipDirNames[filepath.Base(path)]
 }

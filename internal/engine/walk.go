@@ -39,7 +39,7 @@ func walkRepo(repoPath string, excluder *pathfilter.Excluder, visit func(rel, pa
 		rel = filepath.ToSlash(rel)
 
 		if info.IsDir() {
-			if rel != "." && (shouldSkipDir(path) || excluder.Matches(rel)) {
+			if rel != "." && (pathfilter.SkipDir(path) || excluder.Matches(rel)) {
 				return filepath.SkipDir
 			}
 			return nil

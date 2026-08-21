@@ -18,7 +18,13 @@ func RenderDependenciesMarkdown(shard *schema.DependenciesShard) string {
 	}
 
 	if len(shard.Packages) == 0 {
-		b.WriteString("*No packages found.*\n")
+		// osv-scanner reports vulnerable packages only; a clean dependency
+		// never appears in its output. So an empty list means "no vulnerable
+		// packages", and "No packages found" said something else entirely --
+		// on a repository whose lockfile osv-scanner had just read and cleared.
+		// Whether any manifest was found at all is what the category's
+		// not_applicable / succeeded_empty status and its reason already say.
+		b.WriteString("*No vulnerable packages.*\n")
 		return b.String()
 	}
 

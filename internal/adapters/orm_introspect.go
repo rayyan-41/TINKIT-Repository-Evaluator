@@ -73,7 +73,7 @@ func extractDBSchemas(repoPath string, excluder *pathfilter.Excluder) ([]schema.
 			// a file callback, which skips the remainder of the containing
 			// directory -- so whether a directory was pruned depended on which
 			// file in it was visited first.
-			if rel != "." && (shouldSkipDir(path) || excluder.Matches(rel)) {
+			if rel != "." && (pathfilter.SkipDir(path) || excluder.Matches(rel)) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -463,15 +463,4 @@ func djangoFieldType(fieldType string) string {
 		return fieldType
 	}
 	return fieldType + "Field"
-}
-
-func shouldSkipDir(path string) bool {
-	base := filepath.Base(path)
-	skipDirs := []string{".git", "node_modules", "vendor", ".tinkit", "__pycache__", ".venv", "venv", "site-packages", "dist", "build"}
-	for _, d := range skipDirs {
-		if base == d {
-			return true
-		}
-	}
-	return false
 }

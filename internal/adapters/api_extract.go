@@ -119,7 +119,7 @@ func extractEndpoints(repoPath string, excluder *pathfilter.Excluder) ([]schema.
 		rel = filepath.ToSlash(rel)
 
 		if info.IsDir() {
-			if rel != "." && (shouldSkipDir(path) || excluder.Matches(rel)) {
+			if rel != "." && (pathfilter.SkipDir(path) || excluder.Matches(rel)) {
 				return filepath.SkipDir
 			}
 			return nil
