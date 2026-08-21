@@ -29,6 +29,12 @@ func TestCheckSpeed_100kLOC(t *testing.T) {
 	if testing.Short() {
 		t.Skip("generates a 100k LOC tree")
 	}
+	if raceEnabled {
+		// The race detector slows execution several-fold, so the budget would
+		// be measuring the detector rather than the code. CI runs the suite
+		// with -race, which is where this would otherwise fail.
+		t.Skip("timing budget is meaningless under -race")
+	}
 
 	repo := t.TempDir()
 	loc := generateLargeRepo(t, repo)
