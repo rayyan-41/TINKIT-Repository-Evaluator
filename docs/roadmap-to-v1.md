@@ -139,11 +139,18 @@ keeps §9's version check alive instead of silently skipping it. The runtime bas
 is Debian rather than Alpine: Checkov is a PyInstaller bundle and the rest of the
 toolkit is glibc-linked, and on musl they fail at load time or mid-scan.
 
-**Not verified end to end**: the Docker daemon was not running on the machine
-this was written on, so the image has never been built. The Tinkit-side
-mechanism is tested (`internal/tools/home_test.go`) and was exercised natively
-by pointing `TINKIT_HOME` at a prepared directory and scanning a repository
-outside it. The Dockerfile itself is unproven.
+**Verified** on 2026-08-21: `docker run -v <repo>:/repo tinkit scan` on
+fixture-python-fastapi reproduces the native result exactly -- 4 SAST findings,
+1 secret, 43 vulnerabilities across 6 packages, 2 IaC findings, 1 table, 5
+endpoints -- with `git_history` correctly `not_applicable`, since a bind mount
+carries no history.
+
+Building it found the defect the design note had backwards. Alpine was ruled out
+because checkov needs glibc; bookworm turned out to be too *old* a glibc, and
+checkov's bundle died in the loader on every scan. The base is trixie, and the
+tools stage now runs each downloaded binary once: `tinkit init` only downloads,
+so without that the build could report "6 of 6 installed" and publish an image
+that could not execute one of them.
 
 ### D2. No SBOM, no signing ✅
 syft produces an SPDX SBOM from the source tree, its hash goes into
@@ -151,8 +158,14 @@ syft produces an SPDX SBOM from the source tree, its hash goes into
 through its hash. The image is signed by digest rather than by tag, with an
 SPDX attestation. Both keyless, so there is no private key to store or rotate.
 
-**Not verified end to end**: this runs only on a tag push, and no tag has been
-pushed.
+**Partly verified**: the v0.9 tag ran the pipeline. Six binaries, checksums, the
+SPDX SBOM, a cosign signature and its certificate are attached to the release,
+and the published `tinkit-linux-amd64` downloads from the URL the README gives,
+reports `v0.9 (b2e5d44)` and matches its published checksum. Image signing and
+the SPDX attestation are still unproven, because the Docker job failed before
+reaching them: ghcr.io rejects an uppercase repository name and
+`github.repository` is "rayyan-41/Tinkit". Fixed, along with the missing QEMU
+setup that would have failed the linux/arm64 leg immediately afterwards.
 
 ### D3. README install commands 404 ✅
 Release assets no longer carry the version in the filename, so
@@ -216,8 +229,9 @@ In rough order of value:
    categories.
 2. **C1, a call-graph ruleset**, and then its sharding. Nothing downstream can
    be built until edges exist.
-3. **Verify D1 and D2** by building the image and cutting a tag. Both are
-   written and neither has been run.
+3. **Publish the image.** Everything else in D1 and D2 is now verified against
+   a real release; what remains is one tag to prove the GHCR push, the image
+   signature and the SPDX attestation, none of which have run.
 4. **Graceful partial results (§17.6).** Still deferred, and still the right
    call now that no single adapter can take a scan down — but a manifest that
    can mix trustworthy and untrustworthy categories needs the vocabulary to say
