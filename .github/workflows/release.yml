@@ -67,9 +67,14 @@ jobs:
       # identity, so there is no private key to hold. Signing checksums.txt
       # covers every binary in the release through its hash, which is why the
       # SBOM is hashed into it first.
+      # The hash is taken from inside dist/ so the SBOM's line reads
+      # "tinkit.spdx.json" like every other line. Hashed from the repository
+      # root it read "dist/tinkit.spdx.json", and `sha256sum -c checksums.txt`
+      # then failed for anyone who downloaded the assets into one directory --
+      # which is what the file is for.
       - name: Sign checksums
         run: |
-          sha256sum dist/tinkit.spdx.json >> dist/checksums.txt
+          (cd dist && sha256sum tinkit.spdx.json >> checksums.txt)
           cosign sign-blob --yes --output-signature dist/checksums.txt.sig --output-certificate dist/checksums.txt.pem dist/checksums.txt
 
       - name: Create GitHub Release
@@ -98,6 +103,20 @@ jobs:
         id: version
         run: echo "VERSION=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
 
+      # ghcr.io rejects an uppercase repository name, and github.repository is
+      # the repository as its owner spelled it -- "rayyan-41/Tinkit". Tagging
+      # straight from it failed the v0.9 release before buildx did any work.
+      - name: Resolve image name
+        id: image
+        run: echo "NAME=ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_OUTPUT
+
+      # QEMU is what makes the linux/arm64 leg possible on an amd64 runner.
+      # Without it buildx offers only linux/amd64 and the arm64 build has
+      # nothing to run on. `tinkit init` downloads but never executes the
+      # tools, so the emulated stage is network-bound rather than CPU-bound.
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -119,8 +138,8 @@ jobs:
             VERSION=${{ steps.version.outputs.VERSION }}
             COMMIT=${{ github.sha }}
           tags: |
-            ghcr.io/${{ github.repository }}:${{ steps.version.outputs.VERSION }}
-            ghcr.io/${{ github.repository }}:latest
+            ${{ steps.image.outputs.NAME }}:${{ steps.version.outputs.VERSION }}
+            ${{ steps.image.outputs.NAME }}:latest
 
       - name: Install cosign
         uses: sigstore/cosign-installer@v3
@@ -128,16 +147,16 @@ jobs:
       # Signed by digest, not by tag: a tag can be repointed at a different
       # image after the fact, a digest cannot.
       - name: Sign image
-        run: cosign sign --yes ghcr.io/${{ github.repository }}@${{ steps.build.outputs.digest }}
+        run: cosign sign --yes ${{ steps.image.outputs.NAME }}@${{ steps.build.outputs.digest }}
 
       - name: Generate and attach image SBOM
         uses: anchore/sbom-action@v0
         with:
-          image: ghcr.io/${{ github.repository }}@${{ steps.build.outputs.digest }}
+          image: ${{ steps.image.outputs.NAME }}@${{ steps.build.outputs.digest }}
           format: spdx-json
           artifact-name: tinkit-image.spdx.json
           output-file: image.spdx.json
 
       - name: Attest image SBOM
         run: |
-          cosign attest --yes --type spdxjson --predicate image.spdx.json ghcr.io/${{ github.repository }}@${{ steps.build.outputs.digest }}
+          cosign attest --yes --type spdxjson --predicate image.spdx.json ${{ steps.image.outputs.NAME }}@${{ steps.build.outputs.digest }}

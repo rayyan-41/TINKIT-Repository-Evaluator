@@ -44,9 +44,15 @@ func init() {
 	rootCmd.AddCommand(upgradeCmd)
 }
 
+// cliVersion is the release this binary was built from, or "dev" for a local
+// build. `tinkit init` records it in the lockfile, which is a provenance record
+// -- it said "0.1.0" on every build ever made, including the v0.9 release.
+var cliVersion = "dev"
+
 // SetVersion records the build stamp linked into the binary so `tinkit
 // --version` can report it. Called from main before Execute.
 func SetVersion(version, commit string) {
+	cliVersion = version
 	rootCmd.Version = version + " (" + commit + ")"
 }
 

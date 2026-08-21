@@ -78,7 +78,7 @@ Writes tinkit.lock and default tinkit.config if none exists.`,
 
 		lock := &config.TinkitLock{
 			LockSchemaVersion: schema.LockSchemaVersion,
-			TinkitCLIVersion:  "0.1.0",
+			TinkitCLIVersion:  cliVersion,
 			Tools:             make(map[string]config.ToolEntry),
 		}
 
