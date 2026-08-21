@@ -149,6 +149,14 @@ jobs:
       - name: Sign image
         run: cosign sign --yes ${{ steps.image.outputs.NAME }}@${{ steps.build.outputs.digest }}
 
+      # upload-release-assets defaults to true: on a tag push the action finds
+      # the release and tries to attach the SBOM to it, which needs
+      # contents: write. This job has contents: read, so it failed with
+      # "Resource not accessible by integration" *after* generating the SBOM,
+      # and took the attestation step down with it. Widening the token was the
+      # wrong fix -- the image SBOM belongs in the attestation attached to the
+      # image, and the release already carries the source SBOM from the release
+      # job.
       - name: Generate and attach image SBOM
         uses: anchore/sbom-action@v0
         with:
@@ -156,6 +164,7 @@ jobs:
           format: spdx-json
           artifact-name: tinkit-image.spdx.json
           output-file: image.spdx.json
+          upload-release-assets: false
 
       - name: Attest image SBOM
         run: |
