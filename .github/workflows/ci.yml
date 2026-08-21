@@ -35,6 +35,28 @@ jobs:
           name: coverage
           path: coverage.out
 
+  # Tinkit ships a Windows binary and claims its output does not depend on the
+  # machine that produced it (section 2.1), so the suite has to run on both. The
+  # adapters normalized tool paths with filepath.ToSlash, which is a no-op on
+  # Linux, so every parser test written from a Windows-captured fixture passed
+  # on the developer's machine and failed here.
+  #
+  # -short rather than -race: it skips the 100k-LOC timing budget, which is
+  # measuring the runner rather than the code, and the test that builds the
+  # binary to read its exit codes -- both already covered on Linux.
+  test-windows:
+    name: Test (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Test
+        run: go test ./... -short
+
   build:
     name: Build
     runs-on: ubuntu-latest

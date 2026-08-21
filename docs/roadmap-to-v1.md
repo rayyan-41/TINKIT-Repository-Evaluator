@@ -246,6 +246,16 @@ is not "write better parsers"; it is that a parser's fixture must be captured
 from the tool, and a tool-backed adapter must be run against a real tool before
 it is believed.
 
+**Host-dependent normalization of data that is not host paths.** Every
+adapter turned a tool's reported path into a repo-relative one with
+`filepath.ToSlash` and `filepath.Rel`, which split on the *running* machine's
+separator. The fixtures in `internal/adapters/testdata` were captured on
+Windows, so on Linux CI the parsers returned `\main.tf` and full `D:\...`
+paths while the same tests passed on the machine they were written on. Section
+2.1's determinism has to hold across platforms, not merely across runs on one,
+and the suite now runs on both. `pathfilter.Slash` and `pathfilter.Relative`
+are the only place a path is normalized.
+
 **Multiplicative cost that nobody measured.** The detector engine walked the
 tree once per rule — about ninety times, three minutes and seventeen seconds on
 a 13k-file repository. The SAST engine ran twice over the whole repository with
