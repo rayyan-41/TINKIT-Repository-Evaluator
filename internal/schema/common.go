@@ -12,6 +12,18 @@ type Finding struct {
 	Message    string   `json:"message"`
 	FirstSeen  string   `json:"first_seen,omitempty"`
 	Verified   *bool    `json:"verified,omitempty"`
+	// Placeholder marks a finding whose raw value was classified as an
+	// unfilled template (CHANGE_ME, a bare HOST/PORT/USERNAME/PASSWORD, an
+	// <angle-bracket> stand-in) rather than a live credential. A real
+	// repository's secrets stage once reported exactly one finding -- a
+	// template file's dummy JDBC connection string -- while missing the real
+	// hardcoded password elsewhere, and a consuming agent read the unmarked
+	// finding as "no hardcoded credentials exist." Dropping the finding would
+	// repeat that mistake in the other direction, so it is kept and labeled
+	// instead: nil (and omitted from JSON) for every finding this
+	// classification never ran on or did not match, true only when it did,
+	// so pre-existing non-placeholder output stays byte-identical (§2.1).
+	Placeholder *bool `json:"placeholder,omitempty"`
 }
 
 type Endpoint struct {
