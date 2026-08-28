@@ -88,6 +88,10 @@ type CategoryResult struct {
 	IaCFindings []schema.Finding
 	Schemas     []schema.TableSchema
 	EntryPoints []string
+	// FileChurn carries the git_history adapter's per-file commit-count
+	// ranking (schema.GitHistoryShard.FileChurn) from Run through to the
+	// shard the scan writes; see git.go's rankFileChurn.
+	FileChurn []schema.FileChurnEntry
 }
 
 // commandFailureReason builds a diagnosable reason string from a failed tool

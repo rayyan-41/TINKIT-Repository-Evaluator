@@ -318,6 +318,7 @@ func writeCategoryShards(latestDir string, results map[string]*adapters.Category
 				Status:              result.Status,
 				Reason:              result.Reason,
 				RecentCommits:       result.Commits,
+				FileChurn:           result.FileChurn,
 			}
 			if err := output.WriteGitHistoryShard(latestDir, shard); err != nil {
 				return err
