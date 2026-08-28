@@ -40,6 +40,33 @@ func TestRunCheck_PythonFastAPI(t *testing.T) {
 	}
 }
 
+// A repo whose only infrastructure file is compose.yml (the current Compose
+// Spec filename, preferred since Compose V2) must not be told it has no IaC.
+// Before the Dockerfile rule in iac.yaml gained compose.yml/compose.yaml
+// signals, this fixture reported platforms as not_applicable — "no IaC files
+// detected" — which was false: the repo has IaC, checkov just has no
+// docker-compose framework to run against it (verified against the real
+// checkov 3.3.9 binary), so the honest status is applicable/succeeded_empty,
+// not not_applicable.
+func TestRunCheck_ComposeOnly_PlatformsApplicable(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "compose.yml"), []byte("services:\n  web:\n    image: nginx\n"), 0644)
+
+	cfg := config.DefaultConfig()
+	check, err := RunCheck(dir, cfg)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	entry, ok := check.Applicability["platforms"]
+	if !ok {
+		t.Fatal("expected \"platforms\" entry in applicability map")
+	}
+	if entry.Status != schema.ApplicableYes {
+		t.Errorf("expected platforms applicable, got %q (reason: %q)", entry.Status, entry.Reason)
+	}
+}
+
 func TestRunCheck_EmptyRepo(t *testing.T) {
 	dir := t.TempDir()
 	cfg := config.DefaultConfig()

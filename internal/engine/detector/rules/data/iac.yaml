@@ -14,6 +14,15 @@
     high: 0.7
     medium: 0.3
 
+# Covers Dockerfiles and both the legacy (docker-compose.*) and current
+# Compose Spec (compose.*) filenames, the latter preferred since Compose V2.
+# check.go:441 gates the platforms stage on this rule's NAME, not on any
+# particular filename signal, so a repo whose only infra file is compose.yml
+# needs a signal here, not a new rule: without one, platforms was reported
+# not_applicable ("no IaC files detected") for a repo that plainly has IaC.
+# checkov 3.3.9 itself has no docker-compose framework (verified: check_type
+# None, 0 passed/0 failed even against a renamed docker-compose.yml), so this
+# only makes the stage applicable — expect succeeded_empty, not findings.
 - name: Dockerfile
   category: platforms
   signals:
@@ -25,6 +34,12 @@
       weight: 0.7
     - type: file_exists
       pattern: "docker-compose.yaml"
+      weight: 0.7
+    - type: file_exists
+      pattern: "compose.yml"
+      weight: 0.7
+    - type: file_exists
+      pattern: "compose.yaml"
       weight: 0.7
   confidence_threshold:
     high: 0.7
