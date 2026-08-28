@@ -1,3 +1,6 @@
+-- Test fixture derived from a sample database schema for AVAL AI
+-- Reconciliation Engine; included here to exercise the DDL parser against
+-- real-world SQL. See internal/adapters/sql_ddl_test.go for the assertions.
 -- AVAL AI Reconciliation Engine - Database Initialization
 CREATE EXTENSION IF NOT EXISTS vector;
 

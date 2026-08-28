@@ -438,7 +438,7 @@ func buildApplicability(detResults map[string]detector.DetectionResult, stats sc
 	if cfg.Stages.Platforms {
 		hasIaC := false
 		for name, result := range detResults {
-			if result.Status == schema.StatusSucceeded && (name == "Terraform" || name == "Dockerfile" || name == "Kubernetes" || name == "CloudFormation") {
+			if result.Status == schema.StatusSucceeded && (name == "Terraform" || name == "Dockerfile" || name == "Docker Compose" || name == "Kubernetes" || name == "CloudFormation") {
 				hasIaC = true
 				break
 			}

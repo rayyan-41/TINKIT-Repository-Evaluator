@@ -504,4 +504,110 @@ func TestExtractSQLDDLTables_Minors(t *testing.T) {
 			t.Errorf("separator default = %q, want %q", sep.Default, "'-- not a comment'")
 		}
 	})
+
+	t.Run("table-level FOREIGN KEY records a relationship", func(t *testing.T) {
+		path := writeSQL(t, `CREATE TABLE orders (
+			id INT PRIMARY KEY,
+			customer_id INT
+		);
+		CREATE TABLE line_items (
+			id INT PRIMARY KEY,
+			order_id INT,
+			FOREIGN KEY (order_id) REFERENCES orders(id)
+		);`)
+		tables, err := extractSQLDDLTables(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		items := tableByName(t, tables, "line_items")
+		found := false
+		for _, r := range items.Relationships {
+			if r.ToTable == "orders" && r.Type == "many_to_one" {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("line_items relationships = %+v, want edge to orders", items.Relationships)
+		}
+	})
+
+	t.Run("table-level FOREIGN KEY with CONSTRAINT name", func(t *testing.T) {
+		path := writeSQL(t, `CREATE TABLE parent (id INT PRIMARY KEY);
+		CREATE TABLE child (
+			parent_id INT,
+			CONSTRAINT fk_child_parent FOREIGN KEY (parent_id) REFERENCES parent(id)
+		);`)
+		tables, err := extractSQLDDLTables(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		child := tableByName(t, tables, "child")
+		found := false
+		for _, r := range child.Relationships {
+			if r.ToTable == "parent" {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("child relationships = %+v, want edge to parent", child.Relationships)
+		}
+	})
+
+	t.Run("ALTER TABLE ADD FOREIGN KEY records a relationship", func(t *testing.T) {
+		path := writeSQL(t, `CREATE TABLE a (id INT PRIMARY KEY);
+		CREATE TABLE d (id INT PRIMARY KEY);
+		ALTER TABLE d ADD CONSTRAINT fk_d_a FOREIGN KEY (id) REFERENCES a(id);`)
+		tables, err := extractSQLDDLTables(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := tableByName(t, tables, "d")
+		found := false
+		for _, r := range d.Relationships {
+			if r.ToTable == "a" {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("d relationships = %+v, want edge to a from ALTER TABLE", d.Relationships)
+		}
+	})
+
+	t.Run("ALTER TABLE without CONSTRAINT keyword", func(t *testing.T) {
+		path := writeSQL(t, `CREATE TABLE b (id INT PRIMARY KEY);
+		CREATE TABLE c (b_id INT);
+		ALTER TABLE c ADD FOREIGN KEY (b_id) REFERENCES b(id);`)
+		tables, err := extractSQLDDLTables(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := tableByName(t, tables, "c")
+		found := false
+		for _, r := range c.Relationships {
+			if r.ToTable == "b" {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("c relationships = %+v, want edge to b from ALTER TABLE", c.Relationships)
+		}
+	})
+
+	t.Run("REFERENCES a (id) with a space preserves the column", func(t *testing.T) {
+		// When tokenizeSQL splits "a (id)" into ["a", "(id)"], the old code
+		// only looked at toks[i] and returned foreign_key "a" instead of "a.id".
+		path := writeSQL(t, `CREATE TABLE parent2 (id INT PRIMARY KEY);
+		CREATE TABLE child2 (
+			parent_id INT REFERENCES parent2 (id)
+		);`)
+		tables, err := extractSQLDDLTables(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		child := tableByName(t, tables, "child2")
+		pcol := columnByName(t, child, "parent_id")
+		if pcol.ForeignKey != "parent2.id" {
+			t.Errorf("parent_id foreign_key = %q, want %q", pcol.ForeignKey, "parent2.id")
+		}
+	})
 }

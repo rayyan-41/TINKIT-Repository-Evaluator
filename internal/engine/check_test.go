@@ -67,6 +67,43 @@ func TestRunCheck_ComposeOnly_PlatformsApplicable(t *testing.T) {
 	}
 }
 
+// compose.yml is a Docker Compose file, not a Dockerfile. Before the iac.yaml
+// rule split, compose signals were bundled into the "Dockerfile" rule, so a
+// compose-only repo emitted frameworks_detected: {"name":"Dockerfile"} -- the
+// signals contradicted the name in the same object. The fix splits compose into
+// its own "Docker Compose" rule; this test asserts the old fiction is gone.
+func TestRunCheck_ComposeOnly_DoesNotClaimDockerfile(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "compose.yml"), []byte("services:\n  web:\n    image: nginx\n"), 0644)
+
+	cfg := config.DefaultConfig()
+	check, err := RunCheck(dir, cfg)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if check.FrameworksDetected == nil {
+		t.Fatal("expected frameworks_detected")
+	}
+	for _, fw := range check.FrameworksDetected {
+		if fw.Name == "Dockerfile" {
+			// A compose-only repo must not claim Dockerfile; the compose
+			// signals now live in a separate "Docker Compose" rule.
+			t.Errorf("compose-only repo incorrectly claims framework %q", fw.Name)
+		}
+	}
+	// Positive assertion: the "Docker Compose" rule must have fired.
+	found := false
+	for _, fw := range check.FrameworksDetected {
+		if fw.Name == "Docker Compose" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("expected framework \"Docker Compose\" in frameworks_detected for a compose-only repo")
+	}
+}
+
 func TestRunCheck_EmptyRepo(t *testing.T) {
 	dir := t.TempDir()
 	cfg := config.DefaultConfig()

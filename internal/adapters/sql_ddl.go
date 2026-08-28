@@ -55,6 +55,13 @@ func extractSQLDDLTables(path string) ([]schema.Table, error) {
 		tables = append(tables, buildTableFromDDL(name, columnList))
 	}
 
+	// pg_dump and Rails db/structure.sql put every foreign key in an ALTER
+	// TABLE ... ADD CONSTRAINT ... FOREIGN KEY ... REFERENCES statement, not
+	// inside the CREATE TABLE body. Without this second pass, those tables
+	// appear with full columns and zero relationships -- an affirmative-looking
+	// absence that a reader cannot distinguish from "no foreign keys exist."
+	applyAlterTableFKs(cleaned, tables)
+
 	return tables, nil
 }
 
@@ -62,6 +69,44 @@ func extractSQLDDLTables(path string) ([]schema.Table, error) {
 // header, case-insensitively, per requirement 2. \b keeps it from matching
 // inside a longer identifier such as "RECREATE TABLETOP".
 var createTableRe = regexp.MustCompile(`(?is)\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?`)
+
+// alterTableFKRe finds ALTER TABLE ... ADD CONSTRAINT ... FOREIGN KEY ...
+// REFERENCES statements. The constraint name is optional (many pg_dump outputs
+// omit it), so it is captured in a non-capturing group. The capturing groups
+// are: (1) source table, (2) local column list, (3) referenced table+column
+// (passed to splitReference for the same fold the CREATE TABLE path uses).
+// The source table capture is anchored before ADD to prevent the greedy \S+
+// from consuming the constraint name when CONSTRAINT is present.
+var alterTableFKRe = regexp.MustCompile(`(?is)` +
+	`\balter\s+table\s+` +
+	`(\S+?)\s+` + // (1) source table — non-greedy, bounded by the next keyword
+	`add\s+(?:constraint\s+\S+\s+)?` + // ADD [CONSTRAINT name]
+	`foreign\s+key\s*\(([^)]+)\)\s*` + // (2) local column list
+	`references\s+(\S+\([^)]*\)|\S+)`) // (3) target — "t(c)" or plain "t"
+
+// applyAlterTableFKs matches every ALTER TABLE ... FOREIGN KEY ... REFERENCES
+// in cleaned and attaches the relationship to the matching table in tables.
+// The source table name is resolved the same way parseTableName does (rightmost
+// component of a schema-qualified identifier, lower-folded), so a public.orders
+// in the ALTER matches the "orders" emitted by CREATE TABLE public.orders.
+func applyAlterTableFKs(cleaned string, tables []schema.Table) {
+	for _, m := range alterTableFKRe.FindAllStringSubmatchIndex(cleaned, -1) {
+		srcName := rightmostQualifiedIdent(cleaned[m[2]:m[3]])
+		refTarget := strings.TrimSpace(cleaned[m[6]:m[7]])
+
+		refTable, _ := splitReference(refTarget)
+		if refTable == "" {
+			continue
+		}
+
+		for i := range tables {
+			if strings.EqualFold(tables[i].Name, srcName) {
+				addRelationship(&tables[i], refTable, "many_to_one")
+				break
+			}
+		}
+	}
+}
 
 // stripSQLComments removes -- line comments and /* */ block comments while
 // leaving string and quoted-identifier literals untouched, so a DEFAULT
@@ -264,17 +309,23 @@ func buildTableFromDDL(name, columnList string) schema.Table {
 			continue
 		}
 
-		if kind, cols, isConstraint := parseTableConstraint(trimmed); isConstraint {
+		if kind, cols, refTableName, _, isConstraint := parseTableConstraint(trimmed); isConstraint {
 			switch kind {
 			case "primary_key":
 				constraints = append(constraints, tableConstraint{unique: false, cols: cols})
 			case "unique":
 				constraints = append(constraints, tableConstraint{unique: true, cols: cols})
+			case "foreign_key":
+				// pg_dump and Rails db/structure.sql emit table-level
+				// FOREIGN KEY (col) REFERENCES target(col) far more often
+				// than column-level REFERENCES; before this path was wired
+				// through, those relationships were silently discarded and
+				// a repo with full tables/columns looked like it had no
+				// foreign keys at all.
+				if refTableName != "" {
+					addRelationship(&table, refTableName, "many_to_one")
+				}
 			}
-			// FOREIGN KEY / CHECK / EXCLUDE table-level constraints are
-			// recognized (so they are never misparsed as a column) but carry
-			// nothing schema.Column has a field for, so there is nothing
-			// further to record.
 			continue
 		}
 
@@ -312,11 +363,16 @@ func buildTableFromDDL(name, columnList string) schema.Table {
 var tableConstraintKeywords = []string{"PRIMARY KEY", "UNIQUE", "FOREIGN KEY", "CHECK", "EXCLUDE"}
 
 // parseTableConstraint recognizes a table-level constraint clause and, for
-// PRIMARY KEY / UNIQUE, extracts the column names it applies to.
-func parseTableConstraint(trimmed string) (kind string, cols []string, ok bool) {
+// PRIMARY KEY / UNIQUE, extracts the column names it applies to. For FOREIGN
+// KEY, it extracts the referenced table so buildTableFromDDL can record the
+// relationship -- the same path column-level REFERENCES already uses.
+// refTableName is the bare table name (for addRelationship) while fkTarget is
+// "table.column" when a column is present (matching the foreign_key string
+// format column-level REFERENCES uses).
+func parseTableConstraint(trimmed string) (kind string, cols []string, refTableName string, fkTarget string, ok bool) {
 	toks := tokenizeSQL(trimmed)
 	if len(toks) == 0 {
-		return "", nil, false
+		return "", nil, "", "", false
 	}
 
 	i := 0
@@ -326,7 +382,7 @@ func parseTableConstraint(trimmed string) (kind string, cols []string, ok bool) 
 		i = 2
 	}
 	if i >= len(toks) {
-		return "", nil, false
+		return "", nil, "", "", false
 	}
 
 	switch strings.ToUpper(toks[i]) {
@@ -336,19 +392,39 @@ func parseTableConstraint(trimmed string) (kind string, cols []string, ok bool) 
 			if i+2 < len(toks) {
 				cols = colsFromParenToken(toks[i+2])
 			}
-			return "primary_key", cols, true
+			return "primary_key", cols, "", "", true
 		}
-		return "", nil, false
+		return "", nil, "", "", false
 	case "UNIQUE":
 		var cols []string
 		if i+1 < len(toks) {
 			cols = colsFromParenToken(toks[i+1])
 		}
-		return "unique", cols, true
-	case "FOREIGN", "CHECK", "EXCLUDE":
-		return "other", nil, true
+		return "unique", cols, "", "", true
+	case "FOREIGN":
+		// FOREIGN KEY (local_col) REFERENCES target(target_col) -- extract
+		// the REFERENCES target so the relationship can be recorded on the
+		// table, matching how column-level REFERENCES already works.
+		if i+1 < len(toks) && strings.EqualFold(toks[i+1], "KEY") {
+			// toks[i+2] is "(local_col)"; toks[i+3] is "REFERENCES"
+			if i+3 < len(toks) && strings.EqualFold(toks[i+3], "REFERENCES") && i+4 < len(toks) {
+				rt, rc := splitReference(toks[i+4])
+				if rt != "" {
+					refTableName = rt
+					if rc != "" {
+						fkTarget = rt + "." + rc
+					} else {
+						fkTarget = rt
+					}
+				}
+			}
+			return "foreign_key", nil, refTableName, fkTarget, true
+		}
+		return "", nil, "", "", false
+	case "CHECK", "EXCLUDE":
+		return "other", nil, "", "", true
 	}
-	return "", nil, false
+	return "", nil, "", "", false
 }
 
 // colsFromParenToken extracts the comma-separated column names out of a
@@ -452,7 +528,17 @@ func parseColumnDef(table *schema.Table, trimmed string) (schema.Column, bool) {
 		case "REFERENCES":
 			i++
 			if i < len(toks) {
-				refTable, refCol := splitReference(toks[i])
+				refTok := toks[i]
+				// tokenizeSQL splits "a (id)" into ["a", "(id)"] because
+				// whitespace is a token boundary; the old code only looked at
+				// toks[i] and missed the column when it landed in toks[i+1].
+				// If the next token is a parenthesized column list, join them
+				// so splitReference sees "a(id)" as a single unit.
+				if i+1 < len(toks) && strings.HasPrefix(toks[i+1], "(") {
+					refTok += toks[i+1]
+					i++
+				}
+				refTable, refCol := splitReference(refTok)
 				if refTable != "" {
 					if refCol != "" {
 						col.ForeignKey = refTable + "." + refCol

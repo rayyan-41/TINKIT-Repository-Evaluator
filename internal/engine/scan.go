@@ -238,12 +238,19 @@ func buildManifest(check *schema.TinkitCheck, cfg *config.TinkitConfig, results 
 	return manifest, nil
 }
 
+// countTables returns the number of distinct table names across all sources.
+// A Django/SQLAlchemy/Rails repo that also ships db/structure.sql or a Postgres
+// init script declares the same logical table twice; summing
+// len(s.Tables) over every source double-counts those overlaps and inflates
+// the total_tables figure the manifest and diff both rely on.
 func countTables(schemas []schema.TableSchema) int {
-	count := 0
+	seen := make(map[string]bool, 16)
 	for _, s := range schemas {
-		count += len(s.Tables)
+		for _, t := range s.Tables {
+			seen[t.Name] = true
+		}
 	}
-	return count
+	return len(seen)
 }
 
 func writeCategoryShards(latestDir string, results map[string]*adapters.CategoryResult, grouped *GroupedResult) error {

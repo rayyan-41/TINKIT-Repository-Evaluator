@@ -297,6 +297,9 @@ func sortFindings(findings []schema.Finding) {
 	})
 }
 
+// countTotalFindings sums every counter in the manifest. total_tables is
+// already distinct (set by countTables during buildManifest), so summing it
+// directly here is correct -- the dedup happens at write time, not at read time.
 func countTotalFindings(m *schema.TinkitManifest) int {
 	total := 0
 	for _, cat := range m.Categories {
