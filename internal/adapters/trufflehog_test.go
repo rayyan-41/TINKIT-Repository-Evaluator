@@ -201,6 +201,35 @@ func TestIsPlaceholderValue(t *testing.T) {
 			"my-example-key-8f3a1b2c9d4e5f67ab",
 			false,
 		},
+		{
+			// Pinned per fix-round-1 review: a real, filled-in credential
+			// sitting next to a still-templated host. The value has an "@",
+			// so it has a distinct credential position ("user:realpassword"),
+			// and neither segment there is an unambiguous placeholder token
+			// -- "USER" and "REALPASSWORD" are not in placeholderTokens, and
+			// bareConnectionTokens (which does contain "HOST") is never
+			// consulted for the credential position. That the host segment
+			// after the "@" literally is the bare word "HOST" must NOT flip
+			// the verdict: a live credential makes "not a live credential"
+			// false regardless of what the host says. This is the case the
+			// first fix round's classifier got wrong (it matched "HOST" as
+			// one of several delimited segments with no notion of position),
+			// and is the reason isPlaceholderValue splits credential
+			// position from host/port position at all.
+			"real credential next to a still-templated host is not flagged",
+			"user:realpassword@HOST:5432/db",
+			false,
+		},
+		{
+			// The mirror image of the case above: an unfilled credential
+			// position ("CHANGE_ME:CHANGE_ME") next to a real-looking host.
+			// Every credential segment is an unambiguous placeholder token,
+			// so the credential position alone -- not the host -- correctly
+			// decides this is a placeholder, regardless of what the host is.
+			"unfilled credential next to a real host is still flagged",
+			"postgres://CHANGE_ME:CHANGE_ME@prod-db.internal.corp:5432/app",
+			true,
+		},
 		{"empty value", "", false},
 		{"whitespace only", "   ", false},
 	}
@@ -268,6 +297,38 @@ func TestParseTruffleHogOutput_PlaceholderClassification(t *testing.T) {
 		if strings.Contains(string(marshalled), forbidden) || strings.Contains(string(tmplJSON), forbidden) {
 			t.Errorf("raw secret value leaked into marshalled finding JSON: looked for %q", forbidden)
 		}
+	}
+}
+
+// TestParseTruffleHogOutput_LiteralChangeMe covers the requirement's plainest
+// case -- a bare "CHANGE_ME" Raw value, as db.password=CHANGE_ME would
+// produce were TruffleHog's generic-secret detector to fire on it -- through
+// the full parse pipeline, not only through the isPlaceholderValue unit.
+func TestParseTruffleHogOutput_LiteralChangeMe(t *testing.T) {
+	input := `{"SourceMetadata":{"Data":{"Filesystem":{"file":"src/main/resources/aval.properties.template","line":2}}},` +
+		`"DetectorType":18,"DetectorName":"Generic","Raw":"CHANGE_ME","Verified":false}`
+
+	findings, err := parseTruffleHogOutput([]byte(input), ".")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(findings) != 1 {
+		t.Fatalf("expected 1 finding, got %d", len(findings))
+	}
+
+	f := findings[0]
+	if f.Placeholder == nil || !*f.Placeholder {
+		t.Fatalf("expected a bare CHANGE_ME finding to be marked placeholder:true, got %v", f.Placeholder)
+	}
+	if f.Message != "placeholder value, not a live credential (Generic)" {
+		t.Errorf("unexpected placeholder message: %q", f.Message)
+	}
+	marshalled, err := json.Marshal(f)
+	if err != nil {
+		t.Fatalf("marshalling finding: %v", err)
+	}
+	if strings.Contains(string(marshalled), "CHANGE_ME") {
+		t.Errorf("raw value leaked into marshalled finding JSON: %s", marshalled)
 	}
 }
 
