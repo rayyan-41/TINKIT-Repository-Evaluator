@@ -316,3 +316,192 @@ func TestExtractSQLDDLTables_Constructs(t *testing.T) {
 		}
 	})
 }
+
+// TestExtractSQLDDLTables_FixRound1Regressions covers four silent-data-loss
+// bugs found in fix round 1 review of commit c93e590. Every fixture here is
+// deliberately shaped to avoid the earlier tests' blind spots: a
+// continuation word carrying its own parameter, a type's parameter list
+// separated by whitespace, a multi-token DEFAULT expression, and a
+// schema-qualified REFERENCES target -- none of which the original
+// 01-init.sql fixture or the construct tests above happened to exercise.
+func TestExtractSQLDDLTables_FixRound1Regressions(t *testing.T) {
+	t.Run("multi-word type whose continuation word carries its own parameter", func(t *testing.T) {
+		// VARYING(50) is one token (tokenizeSQL fuses an identifier onto an
+		// adjacent, unspaced "("); isTypeContinuationWord used to compare
+		// that whole token against the bare word "VARYING" and never match,
+		// so CHARACTER VARYING(50) parsed as type "CHARACTER" with
+		// "VARYING(50)" dropped as an unrecognized constraint token.
+		path := writeSQL(t, `CREATE TABLE labels (
+			id INT PRIMARY KEY,
+			code CHARACTER VARYING(50) NOT NULL
+		);`)
+		tables, err := extractSQLDDLTables(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tb := tableByName(t, tables, "labels")
+		code := columnByName(t, tb, "code")
+		if code.Type != "CHARACTER VARYING(50)" {
+			t.Errorf("code type = %q, want %q", code.Type, "CHARACTER VARYING(50)")
+		}
+		if code.Nullable == nil || *code.Nullable {
+			t.Errorf("code nullable = %v, want *false (NOT NULL must still parse after the type)", code.Nullable)
+		}
+	})
+
+	t.Run("space before the parameter list does not truncate the type", func(t *testing.T) {
+		// "NUMERIC (10,2)" -- a space between the type name and its
+		// parameter list -- is valid SQL. tokenizeSQL cannot know the space
+		// is insignificant, so it produced two tokens, "NUMERIC" and
+		// "(10,2)"; the second fell into parseColumnDef's default: i++
+		// branch and was discarded, leaving Type == "NUMERIC" with no
+		// precision or scale.
+		path := writeSQL(t, `CREATE TABLE priced2 (
+			id INT PRIMARY KEY,
+			price NUMERIC (10,2) NOT NULL
+		);`)
+		tables, err := extractSQLDDLTables(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tb := tableByName(t, tables, "priced2")
+		price := columnByName(t, tb, "price")
+		if price.Type != "NUMERIC(10,2)" {
+			t.Errorf("price type = %q, want %q", price.Type, "NUMERIC(10,2)")
+		}
+		if price.Nullable == nil || *price.Nullable {
+			t.Error("price nullable = not-false; NOT NULL was lost along with the orphaned (10,2) token")
+		}
+	})
+
+	t.Run("DEFAULT expression spanning more than one token", func(t *testing.T) {
+		// DEFAULT captured exactly toks[i] and advanced by one. Every
+		// DEFAULT in 01-init.sql is either a single bare token
+		// (CURRENT_TIMESTAMP, '') or fully parenthesized (so it tokenizes as
+		// one unit); an unparenthesized multi-token expression like
+		// "1 + 1" was never exercised, and used to come back as "1" with
+		// "+ 1" silently dropped.
+		path := writeSQL(t, `CREATE TABLE totals (
+			id INT PRIMARY KEY,
+			base_plus_one INT DEFAULT 1 + 1,
+			label TEXT
+		);`)
+		tables, err := extractSQLDDLTables(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tb := tableByName(t, tables, "totals")
+		if len(tb.Columns) != 3 {
+			t.Fatalf("got %d columns, want 3: %+v", len(tb.Columns), tb.Columns)
+		}
+		col := columnByName(t, tb, "base_plus_one")
+		if col.Default != "1 + 1" {
+			t.Errorf("base_plus_one default = %q, want %q", col.Default, "1 + 1")
+		}
+		// The column after the multi-token DEFAULT must still parse: a
+		// version that consumed only "1" would leave "+ 1" as orphaned
+		// tokens that could desynchronize everything after it.
+		if columnByName(t, tb, "label").Type != "TEXT" {
+			t.Error("label lost or mis-typed -- DEFAULT's multi-token expression desynchronized the rest of the column")
+		}
+	})
+
+	t.Run("schema-qualified REFERENCES target normalises the same way the table name does", func(t *testing.T) {
+		// CREATE TABLE public.customers is emitted as table "customers"
+		// (parseTableName strips the schema). REFERENCES public.customers(id)
+		// used to skip that same fold, producing ForeignKey ==
+		// "public.customers.id" -- a string that can never match any table
+		// name this parser actually emits.
+		path := writeSQL(t, `
+			CREATE TABLE public.customers (
+				id INT PRIMARY KEY
+			);
+			CREATE TABLE public.orders (
+				id INT PRIMARY KEY,
+				customer_id INT REFERENCES public.customers(id)
+			);
+		`)
+		tables, err := extractSQLDDLTables(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		orders := tableByName(t, tables, "orders")
+		fk := columnByName(t, orders, "customer_id")
+		if fk.ForeignKey != "customers.id" {
+			t.Errorf("customer_id foreign_key = %q, want %q", fk.ForeignKey, "customers.id")
+		}
+		found := false
+		for _, r := range orders.Relationships {
+			if r.ToTable == "customers" {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("orders.relationships = %+v, want an edge to customers (not public.customers)", orders.Relationships)
+		}
+	})
+}
+
+// TestExtractSQLDDLTables_Minors covers the reviewer's lower-priority gaps:
+// table-level FOREIGN KEY/CHECK/EXCLUDE recognition, CONSTRAINT <name>
+// PRIMARY KEY, and a string literal containing "--" surviving comment
+// stripping.
+func TestExtractSQLDDLTables_Minors(t *testing.T) {
+	t.Run("table-level FOREIGN KEY, CHECK and EXCLUDE do not become phantom columns", func(t *testing.T) {
+		path := writeSQL(t, `CREATE TABLE line_items (
+			id INT PRIMARY KEY,
+			order_id INT,
+			quantity INT,
+			FOREIGN KEY (order_id) REFERENCES orders(id),
+			CHECK (quantity > 0),
+			EXCLUDE (order_id WITH =)
+		);`)
+		tables, err := extractSQLDDLTables(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tb := tableByName(t, tables, "line_items")
+		if len(tb.Columns) != 3 {
+			names := make([]string, len(tb.Columns))
+			for i, c := range tb.Columns {
+				names[i] = c.Name
+			}
+			t.Fatalf("got %d columns, want 3 (id, order_id, quantity): %v", len(tb.Columns), names)
+		}
+	})
+
+	t.Run("CONSTRAINT name PRIMARY KEY applies to the named column", func(t *testing.T) {
+		path := writeSQL(t, `CREATE TABLE named_pk (
+			tenant_id INT,
+			widget_id INT,
+			CONSTRAINT pk_named_pk PRIMARY KEY (tenant_id, widget_id)
+		);`)
+		tables, err := extractSQLDDLTables(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tb := tableByName(t, tables, "named_pk")
+		if !columnByName(t, tb, "tenant_id").PrimaryKey {
+			t.Error("tenant_id should be primary key via CONSTRAINT ... PRIMARY KEY")
+		}
+		if !columnByName(t, tb, "widget_id").PrimaryKey {
+			t.Error("widget_id should be primary key via CONSTRAINT ... PRIMARY KEY")
+		}
+	})
+
+	t.Run("a string literal containing -- is not treated as a comment", func(t *testing.T) {
+		path := writeSQL(t, `CREATE TABLE notes (
+			id INT PRIMARY KEY,
+			separator TEXT DEFAULT '-- not a comment'
+		);`)
+		tables, err := extractSQLDDLTables(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tb := tableByName(t, tables, "notes")
+		sep := columnByName(t, tb, "separator")
+		if sep.Default != "'-- not a comment'" {
+			t.Errorf("separator default = %q, want %q", sep.Default, "'-- not a comment'")
+		}
+	})
+}

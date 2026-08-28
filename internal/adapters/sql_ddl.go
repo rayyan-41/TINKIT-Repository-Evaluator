@@ -125,30 +125,64 @@ func stripSQLComments(src string) string {
 // parseTableName reads the (possibly schema-qualified, possibly quoted) name
 // immediately following a CREATE TABLE header and returns how many bytes of
 // rest it consumed. schema.table and "schema"."table" both resolve to the
-// rightmost component -- schema.TableSchema has nowhere to record a schema,
-// and the table name is what every downstream consumer (reconciliation
-// hypotheses, foreign keys) actually references.
+// rightmost component via rightmostQualifiedIdent -- schema.TableSchema has
+// nowhere to record a schema, and the table name is what every downstream
+// consumer (reconciliation hypotheses, foreign keys) actually references.
 func parseTableName(rest string) (name string, consumed int, ok bool) {
 	i := skipSQLSpace(rest, 0)
+	start := i
 
-	ident, adv, identOK := scanSQLIdent(rest[i:])
+	_, adv, identOK := scanSQLIdent(rest[i:])
 	if !identOK {
 		return "", 0, false
 	}
 	i += adv
-	name = ident
 
 	j := skipSQLSpace(rest, i)
 	if j < len(rest) && rest[j] == '.' {
 		j = skipSQLSpace(rest, j+1)
-		ident2, adv2, ok2 := scanSQLIdent(rest[j:])
+		_, adv2, ok2 := scanSQLIdent(rest[j:])
 		if ok2 {
-			name = ident2
 			i = j + adv2
 		}
 	}
 
-	return name, i, true
+	return rightmostQualifiedIdent(rest[start:i]), i, true
+}
+
+// rightmostQualifiedIdent resolves a possibly schema-qualified identifier --
+// schema.table, "schema"."table", schema."table" -- to its rightmost
+// component. Used for both a CREATE TABLE's own name and a REFERENCES
+// target: a table declared `CREATE TABLE public.customers` is emitted as
+// table "customers" (see parseTableName), so a foreign key written
+// `REFERENCES public.customers(id)` has to fold the same way, or the
+// resulting ForeignKey string ("public.customers.id") can never match any
+// table this parser emits.
+func rightmostQualifiedIdent(s string) string {
+	s = strings.TrimSpace(s)
+	ident, adv, ok := scanSQLIdent(s)
+	if !ok {
+		// Not parseable as an identifier at all; fall back to the plain
+		// lower-fold every other unquoted identifier gets rather than
+		// dropping the value entirely.
+		return strings.ToLower(s)
+	}
+	name := ident
+	i := adv
+	for {
+		j := skipSQLSpace(s, i)
+		if j >= len(s) || s[j] != '.' {
+			break
+		}
+		j = skipSQLSpace(s, j+1)
+		ident2, adv2, ok2 := scanSQLIdent(s[j:])
+		if !ok2 {
+			break
+		}
+		name = ident2
+		i = j + adv2
+	}
+	return name
 }
 
 func skipSQLSpace(s string, i int) int {
@@ -351,9 +385,26 @@ func parseColumnDef(table *schema.Table, trimmed string) (schema.Column, bool) {
 
 	typeParts := []string{toks[1]}
 	i := 2
-	for i < len(toks) && isTypeContinuationWord(toks[i]) {
-		typeParts = append(typeParts, toks[i])
-		i++
+	for i < len(toks) {
+		// A parameter list separated from the type name by whitespace
+		// ("NUMERIC (10,2)", valid and commonly hand-formatted) is still
+		// part of the type: tokenizeSQL cannot see the space is
+		// insignificant here, so it comes back as its own "(10,2)" token
+		// rather than fused onto "NUMERIC". Folding it onto the previous
+		// type part rather than discarding it (the old default: i++
+		// branch below) is what keeps `price NUMERIC (10,2)` from losing
+		// its precision/scale.
+		if strings.HasPrefix(toks[i], "(") {
+			typeParts[len(typeParts)-1] += toks[i]
+			i++
+			continue
+		}
+		if isTypeContinuationWord(toks[i]) {
+			typeParts = append(typeParts, toks[i])
+			i++
+			continue
+		}
+		break
 	}
 	col := schema.Column{Name: name, Type: strings.Join(typeParts, " ")}
 
@@ -383,12 +434,20 @@ func parseColumnDef(table *schema.Table, trimmed string) (schema.Column, bool) {
 			i++
 		case "DEFAULT":
 			i++
-			if i < len(toks) {
-				// The expression as written, not evaluated -- schema.Column's
-				// own doc comment makes the same call for the ORM path
-				// ("datetime.utcnow" is a callable, not a timestamp).
-				col.Default = toks[i]
+			// The expression as written, not evaluated -- schema.Column's
+			// own doc comment makes the same call for the ORM path
+			// ("datetime.utcnow" is a callable, not a timestamp). It is not
+			// always one token, though: DEFAULT 1 + 1 is three. Consume
+			// every token up to the next recognized column-constraint
+			// keyword (or the end of this column definition) rather than
+			// just the first, which used to turn "1 + 1" into "1" with
+			// "+ 1" silently dropped.
+			start := i
+			for i < len(toks) && !isColumnConstraintKeyword(toks[i]) {
 				i++
+			}
+			if i > start {
+				col.Default = strings.Join(toks[start:i], " ")
 			}
 		case "REFERENCES":
 			i++
@@ -433,22 +492,48 @@ func parseColumnDef(table *schema.Table, trimmed string) (schema.Column, bool) {
 // name (DOUBLE PRECISION, TIMESTAMP WITHOUT TIME ZONE, CHARACTER VARYING(n))
 // rather than starting a constraint. Constraint keywords (PRIMARY, NOT,
 // DEFAULT, ...) are deliberately absent from this list.
+//
+// The comparison is against the token's base word -- the part before any
+// attached "(...)" -- and not the whole token, because tokenizeSQL keeps
+// "VARYING(50)" as one token: comparing that token's full text against the
+// bare word "VARYING" never matched, so CHARACTER VARYING(50) parsed as
+// type "CHARACTER" with "VARYING(50)" silently discarded as an unrecognized
+// constraint token.
 func isTypeContinuationWord(tok string) bool {
-	switch strings.ToUpper(tok) {
+	base := tok
+	if idx := strings.IndexByte(tok, '('); idx >= 0 {
+		base = tok[:idx]
+	}
+	switch strings.ToUpper(base) {
 	case "PRECISION", "VARYING", "ZONE", "WITH", "WITHOUT", "TIME":
 		return true
 	}
 	return false
 }
 
+// isColumnConstraintKeyword reports whether tok starts a new column-level
+// constraint clause, and so ends whatever the previous clause (DEFAULT's
+// expression, in particular) was still consuming.
+func isColumnConstraintKeyword(tok string) bool {
+	switch strings.ToUpper(tok) {
+	case "PRIMARY", "UNIQUE", "NOT", "NULL", "REFERENCES", "CHECK", "CONSTRAINT", "COLLATE":
+		return true
+	}
+	return false
+}
+
 // splitReference splits a REFERENCES target token -- "table(col)" or plain
-// "table" -- into the table name and, if present, the column name.
+// "table", either possibly schema-qualified -- into the table name and, if
+// present, the column name. The table half goes through
+// rightmostQualifiedIdent, the same fold parseTableName applies, so
+// `REFERENCES public.customers(id)` resolves to table "customers" and can
+// match a table this parser actually emits.
 func splitReference(tok string) (table, col string) {
 	idx := strings.IndexByte(tok, '(')
 	if idx < 0 {
-		return unquoteSQLIdent(tok), ""
+		return rightmostQualifiedIdent(tok), ""
 	}
-	table = unquoteSQLIdent(strings.TrimSpace(tok[:idx]))
+	table = rightmostQualifiedIdent(strings.TrimSpace(tok[:idx]))
 	rest := tok[idx:]
 	if !strings.HasSuffix(rest, ")") {
 		return table, ""
