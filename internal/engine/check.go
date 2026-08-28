@@ -465,16 +465,42 @@ func buildApplicability(detResults map[string]detector.DetectionResult, stats sc
 				break
 			}
 		}
-		if hasORM {
+
+		// Raw JDBC, Go's database/sql, and any migration-driven codebase
+		// define their schema in .sql DDL and never touch an ORM at all, so
+		// hasORM alone reported "no ORM detected" on a repo with ten CREATE
+		// TABLE statements sitting in db-init/01-init.sql -- technically true
+		// and useless. hasSQLDDL (rules/data/sql_ddl.yaml) is a second,
+		// independent path to the same applicable status; orm-introspect
+		// handles both extraction paths (see internal/adapters/sql_ddl.go).
+		hasSQLDDL := false
+		for name, result := range detResults {
+			if result.Status == schema.StatusSucceeded && name == "Raw SQL DDL" {
+				hasSQLDDL = true
+				break
+			}
+		}
+
+		switch {
+		case hasORM:
 			applicability["db"] = schema.ApplicabilityEntry{
 				Status: schema.ApplicableYes,
 				Tools:  []string{"orm-introspect"},
 				Reason: "ORM detected",
 			}
-		} else {
+		case hasSQLDDL:
+			applicability["db"] = schema.ApplicabilityEntry{
+				Status: schema.ApplicableYes,
+				Tools:  []string{"orm-introspect"},
+				// Naming the real source matters: a reader who sees "ORM
+				// detected" here would go looking for one that does not
+				// exist in this repo.
+				Reason: "SQL DDL detected (CREATE TABLE)",
+			}
+		default:
 			applicability["db"] = schema.ApplicabilityEntry{
 				Status: schema.ApplicableNo,
-				Reason: "no ORM detected",
+				Reason: "no ORM or SQL DDL detected",
 			}
 		}
 	}

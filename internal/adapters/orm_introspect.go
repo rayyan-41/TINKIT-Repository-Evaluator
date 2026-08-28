@@ -84,14 +84,21 @@ func extractDBSchemas(repoPath string, excluder *pathfilter.Excluder) ([]schema.
 		}
 
 		ext := filepath.Ext(path)
-		if ext != ".py" && ext != ".js" && ext != ".ts" && ext != ".java" && ext != ".rb" {
+		if ext != ".py" && ext != ".js" && ext != ".ts" && ext != ".java" && ext != ".rb" && ext != ".sql" {
 			return nil
 		}
 
 		var tables []schema.Table
-		if ext == ".java" {
+		switch ext {
+		case ".java":
 			tables, err = extractJPATables(path)
-		} else {
+		case ".sql":
+			// A repo can define its schema in raw DDL with no ORM anywhere --
+			// raw JDBC, database/sql, migration-driven projects. See
+			// sql_ddl.go for why that is a second path to the same
+			// schema.Table output, not a fallback bolted onto this one.
+			tables, err = extractSQLDDLTables(path)
+		default:
 			tables, err = extractTablesFromFile(path)
 		}
 		if err != nil || len(tables) == 0 {
