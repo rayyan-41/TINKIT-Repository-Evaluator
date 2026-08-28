@@ -164,3 +164,36 @@ func TestBuildManifest_APIEntryPointsAtIndexNotMissingFile(t *testing.T) {
 		t.Errorf("expected 2 shard names, got %v", api.Shards)
 	}
 }
+
+// countTables used to sum len(s.Tables) over every TableSchema with no dedup.
+// A Django/SQLAlchemy/Rails repo that also ships db/structure.sql declares the
+// same logical table in both sources; the manifest is counts-and-pointers only
+// (AGENTS.md §1), so the double-counted number IS the product.
+func TestCountTables_DeduplicatesAcrossSources(t *testing.T) {
+	t.Run("same table in two sources yields count 1", func(t *testing.T) {
+		schemas := []schema.TableSchema{
+			{Source: "models.py", Tables: []schema.Table{{Name: "users", Columns: []schema.Column{{Name: "id"}}}}},
+			{Source: "db/schema.sql", Tables: []schema.Table{{Name: "users", Columns: []schema.Column{{Name: "id"}}}}},
+		}
+		got := countTables(schemas)
+		if got != 1 {
+			t.Errorf("countTables = %d, want 1 (same table from two sources must not double-count)", got)
+		}
+	})
+	t.Run("distinct tables across sources are all counted", func(t *testing.T) {
+		schemas := []schema.TableSchema{
+			{Source: "models.py", Tables: []schema.Table{{Name: "users"}, {Name: "orders"}}},
+			{Source: "db/schema.sql", Tables: []schema.Table{{Name: "users"}, {Name: "products"}}},
+		}
+		got := countTables(schemas)
+		if got != 3 {
+			t.Errorf("countTables = %d, want 3 (users, orders, products)", got)
+		}
+	})
+	t.Run("no tables yields 0", func(t *testing.T) {
+		got := countTables(nil)
+		if got != 0 {
+			t.Errorf("countTables = %d, want 0", got)
+		}
+	})
+}

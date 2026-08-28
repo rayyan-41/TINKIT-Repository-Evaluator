@@ -31,7 +31,7 @@ categories accounted for, 34 KB of total output against 449 KB of source — a
 | `api` | regex extraction | **Working** — FastAPI, Flask, Django, Express, Rails and Spring, with class-level base paths and handler names; route/directory/stem grouping with fallback chain |
 | `git_history` | `git` | **Working** — and a tree that is not a git working copy is `not_applicable`, not a stage failure that takes the run down |
 | `secrets` | TruffleHog | **Working** — detects the planted fixture credential at the right line with the readable detector name, never carries a raw value, never verifies against a third party |
-| `database` | ORM regex + JPA | **Working** — SQLAlchemy (1.x and 2.0), Django and JPA/Hibernate, with column types, constraints, defaults and relationships |
+| `database` | ORM regex + JPA + raw SQL DDL | **Working** — SQLAlchemy (1.x and 2.0), Django and JPA/Hibernate, with column types, constraints, defaults and relationships; raw SQL DDL for repos without an ORM |
 | `platforms` | Checkov | **Working** — reads the real `results.failed_checks` shape, handles the multi-framework array, survives being pointed at another drive |
 | `security` | Opengrep | **Working** — opengrep replaced Semgrep, which publishes no release binaries and has no Windows build |
 | `call_graph` | Opengrep | **Honest** — `not_applicable` with a reason unless `call_graph.rules` is set; see C1 |

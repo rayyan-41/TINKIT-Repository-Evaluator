@@ -108,6 +108,59 @@ func TestRenderDiffMarkdown(t *testing.T) {
 	}
 }
 
+func TestRenderManifestMarkdown_NotApplicableNote(t *testing.T) {
+	t.Run("present when a category is not_applicable", func(t *testing.T) {
+		m := &schema.TinkitManifest{
+			TinkitSchemaVersion: schema.TinkitSchemaVersion,
+			Run:                 schema.RunInfo{RunNumber: 1, CommitSHA: "abc", Branch: "main", Mode: "complete"},
+			Categories: map[string]schema.CategoryInfo{
+				"security": {Status: schema.StatusSucceeded, TotalFindings: 3, Path: "security.json"},
+				"secrets":  {Status: schema.StatusNotApplicable, Reason: "tool is not installed"},
+			},
+		}
+		out := RenderManifestMarkdown(m)
+		if !strings.Contains(out, "not_applicable` means a stage was never attempted") {
+			t.Error("missing not_applicable note")
+		}
+		if !strings.Contains(out, "Verify any `not_applicable` category against source") {
+			t.Error("missing verification instruction")
+		}
+	})
+
+	t.Run("absent when none are not_applicable", func(t *testing.T) {
+		m := &schema.TinkitManifest{
+			TinkitSchemaVersion: schema.TinkitSchemaVersion,
+			Run:                 schema.RunInfo{RunNumber: 1, CommitSHA: "abc", Branch: "main", Mode: "complete"},
+			Categories: map[string]schema.CategoryInfo{
+				"security": {Status: schema.StatusSucceeded, TotalFindings: 3, Path: "security.json"},
+				"secrets":  {Status: schema.StatusSucceededEmpty, Path: "secrets.json"},
+			},
+		}
+		out := RenderManifestMarkdown(m)
+		if strings.Contains(out, "not_applicable` means") {
+			t.Error("note should not appear when no category is not_applicable")
+		}
+	})
+
+	t.Run("table rows unchanged by the note", func(t *testing.T) {
+		m := &schema.TinkitManifest{
+			TinkitSchemaVersion: schema.TinkitSchemaVersion,
+			Run:                 schema.RunInfo{RunNumber: 1, CommitSHA: "abc", Branch: "main", Mode: "complete"},
+			Categories: map[string]schema.CategoryInfo{
+				"security": {Status: schema.StatusSucceeded, TotalFindings: 3, Path: "security.json"},
+				"secrets":  {Status: schema.StatusNotApplicable, Reason: "tool is not installed"},
+			},
+		}
+		out := RenderManifestMarkdown(m)
+		if !strings.Contains(out, "| security | succeeded |") {
+			t.Error("security row missing or altered")
+		}
+		if !strings.Contains(out, "| secrets | not_applicable |") {
+			t.Error("secrets row missing or altered")
+		}
+	})
+}
+
 // The manifest link used to be labelled "<name>.md" while pointing at the
 // JSON path, and api -- which carries an index rather than a single path --
 // rendered an empty href.

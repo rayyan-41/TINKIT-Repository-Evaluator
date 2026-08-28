@@ -3,11 +3,20 @@ package adapters
 import (
 	"context"
 	"os/exec"
+	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/rayyan-41/Tinkit/internal/pathfilter"
 	"github.com/rayyan-41/Tinkit/internal/schema"
 )
+
+// fileChurnTopN caps the emitted ranking at the 20 most-touched files in the
+// 50-commit window. The window is small enough that a full per-file listing
+// would rarely be much shorter than the commit list itself; a fixed top-N
+// keeps the shard a quick answer to "what changed the most" rather than a
+// second copy of `git log --stat`.
+const fileChurnTopN = 20
 
 type GitAdapter struct{}
 
@@ -46,7 +55,7 @@ func (a *GitAdapter) Run(ctx context.Context, repoPath string, opts RunOptions) 
 		}, nil
 	}
 
-	commits, err := a.getRecentCommits(ctx, repoPath, 50)
+	commits, churn, err := a.getRecentCommits(ctx, repoPath, 50)
 	if err != nil {
 		return &CategoryResult{
 			Category: "git_history",
@@ -66,9 +75,10 @@ func (a *GitAdapter) Run(ctx context.Context, repoPath string, opts RunOptions) 
 	}
 
 	return &CategoryResult{
-		Category: "git_history",
-		Status:   schema.StatusSucceeded,
-		Commits:  commits,
+		Category:  "git_history",
+		Status:    schema.StatusSucceeded,
+		Commits:   commits,
+		FileChurn: churn,
 	}, nil
 }
 
@@ -79,7 +89,13 @@ func (a *GitAdapter) isWorkTree(ctx context.Context, repoPath string) bool {
 	return err == nil && strings.TrimSpace(string(output)) == "true"
 }
 
-func (a *GitAdapter) getRecentCommits(ctx context.Context, repoPath string, limit int) ([]schema.Commit, error) {
+// getRecentCommits also aggregates a file-churn ranking across the window it
+// walks, because getFilesChanged already fetches every changed filename per
+// commit to compute Commit.FilesChanged (below) and used to discard the
+// names once counted -- forcing a consumer that wanted per-file data to
+// re-run the equivalent of `git diff-tree` itself. Building the ranking here,
+// alongside the count, costs zero additional git invocations.
+func (a *GitAdapter) getRecentCommits(ctx context.Context, repoPath string, limit int) ([]schema.Commit, []schema.FileChurnEntry, error) {
 	cmd := exec.CommandContext(ctx, "git", "-C", repoPath, "log",
 		"--format=%H|%s|%an|%aI",
 		"--no-renames",
@@ -92,13 +108,14 @@ func (a *GitAdapter) getRecentCommits(ctx context.Context, repoPath string, limi
 		// established this is a real repository, so that is an empty history,
 		// not a failure.
 		if strings.Contains(commandFailureReason(err), "does not have any commits") {
-			return nil, nil
+			return nil, nil, nil
 		}
-		return nil, err
+		return nil, nil, err
 	}
 
 	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
 	var commits []schema.Commit
+	churn := make(map[string]int)
 
 	for _, line := range lines {
 		if line == "" {
@@ -109,34 +126,77 @@ func (a *GitAdapter) getRecentCommits(ctx context.Context, repoPath string, limi
 			continue
 		}
 
-		filesChanged := a.getFilesChanged(ctx, repoPath, parts[0])
+		files := a.getFilesChanged(ctx, repoPath, parts[0])
+		for _, f := range files {
+			churn[f]++
+		}
 
 		commits = append(commits, schema.Commit{
 			SHA:          parts[0],
 			Message:      parts[1],
 			Author:       parts[2],
 			Date:         parts[3],
-			FilesChanged: filesChanged,
+			FilesChanged: len(files),
 		})
 	}
 
-	return commits, nil
+	return commits, rankFileChurn(churn), nil
 }
 
-func (a *GitAdapter) getFilesChanged(ctx context.Context, repoPath, sha string) int {
+// getFilesChanged returns the paths git diff-tree reports for sha, so the
+// caller can both count them (Commit.FilesChanged) and fold them into the
+// churn ranking without a second git call.
+func (a *GitAdapter) getFilesChanged(ctx context.Context, repoPath, sha string) []string {
 	cmd := exec.CommandContext(ctx, "git", "-C", repoPath, "diff-tree",
 		"--no-commit-id", "-r", "--name-only", sha,
 	)
 	output, err := cmd.Output()
 	if err != nil {
-		return 0
+		return nil
 	}
 	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-	count := 0
+	files := make([]string, 0, len(lines))
 	for _, l := range lines {
-		if l != "" {
-			count++
+		if l == "" {
+			continue
 		}
+		// git diff-tree emits forward slashes on every platform it runs on,
+		// but pathfilter.Slash is the rule for tool output regardless
+		// (AGENTS.md invariant 4): filepath.ToSlash is a no-op wherever the
+		// host separator is already "/", so a path captured on Windows would
+		// pass through unchanged there and only break on Linux CI -- the
+		// exact failure mode invariant 4 exists to prevent, and skipping the
+		// normalization here would reintroduce it for this one field.
+		files = append(files, pathfilter.Slash(l))
 	}
-	return count
+	return files
+}
+
+// rankFileChurn sorts the per-file commit counts into GitHistoryShard's
+// FileChurn ranking and truncates to fileChurnTopN. Ties broken on path are
+// not cosmetic: two files touched the same number of times in the window
+// would otherwise order however Go's map iteration happened to visit them,
+// which is randomized per run -- a determinism break (section 2.1) baked
+// straight into the shard.
+func rankFileChurn(counts map[string]int) []schema.FileChurnEntry {
+	if len(counts) == 0 {
+		return nil
+	}
+
+	entries := make([]schema.FileChurnEntry, 0, len(counts))
+	for path, n := range counts {
+		entries = append(entries, schema.FileChurnEntry{Path: path, Commits: n})
+	}
+
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].Commits != entries[j].Commits {
+			return entries[i].Commits > entries[j].Commits
+		}
+		return entries[i].Path < entries[j].Path
+	})
+
+	if len(entries) > fileChurnTopN {
+		entries = entries[:fileChurnTopN]
+	}
+	return entries
 }

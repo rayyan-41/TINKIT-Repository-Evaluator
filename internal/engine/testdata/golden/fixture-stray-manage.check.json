@@ -89,7 +89,7 @@
     "db": {
       "status": "not_applicable",
       "tools": null,
-      "reason": "no ORM detected"
+      "reason": "no ORM or SQL DDL detected"
     },
     "platforms": {
       "status": "not_applicable",

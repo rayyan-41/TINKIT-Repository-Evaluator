@@ -20,11 +20,31 @@
     - type: file_exists
       pattern: "Dockerfile"
       weight: 0.9
+  confidence_threshold:
+    high: 0.7
+    medium: 0.3
+
+# The Compose Spec (compose.yml/compose.yaml) and legacy (docker-compose.*)
+# filenames are a separate IaC surface from Dockerfiles: checkov 3.3.9 has no
+# docker-compose framework, so a compose-only repo must report
+# succeeded_empty rather than not_applicable -- check.go gates the platforms
+# stage on the rule's name, so this needs its own entry, not signals tacked
+# onto the Dockerfile rule (which would make a compose-only repo claim
+# "Dockerfile" when no Dockerfile exists).
+- name: Docker Compose
+  category: platforms
+  signals:
     - type: file_exists
       pattern: "docker-compose.yml"
       weight: 0.7
     - type: file_exists
       pattern: "docker-compose.yaml"
+      weight: 0.7
+    - type: file_exists
+      pattern: "compose.yml"
+      weight: 0.7
+    - type: file_exists
+      pattern: "compose.yaml"
       weight: 0.7
   confidence_threshold:
     high: 0.7

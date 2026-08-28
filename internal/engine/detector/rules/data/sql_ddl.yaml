@@ -1,0 +1,25 @@
+# A raw-JDBC, database/sql, or migration-driven repository never touches an
+# ORM, so none of the other db-category rules in this directory ever fire on
+# it -- but the schema is right there as CREATE TABLE statements. This rule
+# gives check.go's applicability logic (see isORM's sibling check in
+# check.go) a second, independent path to `database: applicable` that does
+# not depend on any ORM being present.
+- name: Raw SQL DDL
+  category: db
+  signals:
+    # The regex, not file_content_pattern, because CREATE TABLE / create
+    # table / Create Table are all the same statement and requirement 2 asks
+    # for case-insensitive matching. \b\s+\b keeps this from matching inside
+    # a longer identifier.
+    - type: file_content_regex
+      pattern: "(?i)\\bcreate\\s+table\\b"
+      weight: 0.8
+    # A corroborating signal only -- a .sql file alone (seed data, ad hoc
+    # queries) is not evidence of a schema, so this cannot clear the medium
+    # threshold by itself.
+    - type: file_extension
+      pattern: ".sql"
+      weight: 0.2
+  confidence_threshold:
+    high: 0.7
+    medium: 0.4
