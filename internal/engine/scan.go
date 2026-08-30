@@ -39,6 +39,7 @@ func RunScan(repoPath string, check *schema.TinkitCheck, lock *config.TinkitLock
 		adapters.NewORMIntrospectAdapter(),
 		adapters.NewAPIExtractAdapter(),
 		adapters.NewCallGraphAdapter(),
+		adapters.NewCtagsAdapter(),
 	})
 
 	ctx := context.Background()
@@ -201,6 +202,13 @@ func buildManifest(repoPath string, check *schema.TinkitCheck, cfg *config.Tinki
 			info.TotalEdges = len(result.Edges)
 		case "git_history":
 			info.TotalCommits = len(result.Commits)
+		case "symbols":
+			// The symbols category writes to the index rather than to a
+			// per-category shard. Pointing Path at the index file keeps the
+			// manifest's promise that a category names where to read it:
+			// clearing it left a consumer told symbols succeeded with no way
+			// to find them.
+			info.Path = ".tinkit/latest/index/by_symbol.json"
 		}
 
 		// When a non-API category exceeds defaultShardSize records it is

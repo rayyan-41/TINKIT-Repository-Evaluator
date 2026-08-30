@@ -47,6 +47,7 @@ func TestAllCategoriesCoversTheManifest(t *testing.T) {
 	want := map[string]bool{
 		"api": true, "call_graph": true, "database": true, "dependencies": true,
 		"git_history": true, "platforms": true, "secrets": true, "security": true,
+		"symbols": true,
 	}
 	if len(AllCategories) != len(want) {
 		t.Fatalf("expected %d categories, got %d: %v", len(want), len(AllCategories), AllCategories)

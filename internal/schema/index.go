@@ -112,3 +112,62 @@ type EdgeEndpoint struct {
 type IndexInfo struct {
 	Path string `json:"path"`
 }
+
+// SymbolIndex maps symbol names to the files and lines that define them. It is
+// the answer to "where is this function defined?" -- the single most common
+// question an agent shells out to grep for, and stopping that is Tinkit's
+// entire purpose. universal-ctags is already pinned, downloaded and
+// smoke-tested; this index is what makes it contribute to the output.
+//
+// Symbols are sorted by name, then by file, then by line -- ties must break on
+// a stable key or two definitions with the same name swap between runs
+// (section 2.1).
+type SymbolIndex struct {
+	TinkitSchemaVersion string        `json:"tinkit_schema_version"`
+	Symbols             []SymbolEntry `json:"symbols"`
+}
+
+// SymbolEntry is one symbol name's definition list. A name that appears in
+// multiple files (overloaded, re-exported, or simply duplicated) carries all
+// locations, because a consuming agent needs every definition, not just the
+// first one the indexer happened to visit.
+type SymbolEntry struct {
+	Name string           `json:"name"`
+	Defs []SymbolLocation `json:"defs"`
+}
+
+// SymbolLocation is one definition site: the file, the line, and the kind
+// ctags reports (function, class, method, variable, struct, ...). The kind
+// comes directly from ctags with no remapping, so a consumer can filter on
+// it without guessing what Tinkit translated.
+type SymbolLocation struct {
+	File string `json:"file"`
+	Line int    `json:"line"`
+	Kind string `json:"kind"`
+}
+
+// HotspotIndex ranks files by churn against finding density, both of which
+// already exist in the results. This is a join, not a judgement: the two
+// component numbers are emitted alongside the ranking so a consumer can see
+// what produced the order and disagree with it. No risk score, no severity
+// weighting, no label like "critical file" -- if a reader cannot recompute
+// the ordering from the numbers printed, the index has synthesised rather
+// than indexed (design doc §1).
+//
+// Capped at hotspotTopN entries, matching the churn ranking's existing
+// fileChurnTopN.
+type HotspotIndex struct {
+	TinkitSchemaVersion string         `json:"tinkit_schema_version"`
+	Hotspots            []HotspotEntry `json:"hotspots"`
+}
+
+// HotspotEntry is one file's hotspot record. Churn is the number of commits
+// that touched this file in the git_history window; Findings is the total
+// count of security + secrets + platforms findings in this file. The two
+// numbers are the components of the ranking; a consumer that wants a
+// different weighting can recompute from them.
+type HotspotEntry struct {
+	Path     string `json:"path"`
+	Churn    int    `json:"churn"`
+	Findings int    `json:"findings"`
+}
