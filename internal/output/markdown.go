@@ -15,6 +15,30 @@ func RenderManifestMarkdown(m *schema.TinkitManifest) string {
 		m.Run.RunNumber, m.Run.CommitSHA, m.Run.Branch, m.Run.Mode))
 	b.WriteString(fmt.Sprintf("**Duration:** %d seconds\n\n", m.Run.DurationSecs))
 
+	if m.Summary != nil {
+		b.WriteString("## Summary\n\n")
+		b.WriteString(fmt.Sprintf("**%d files**, **%d LOC**\n\n", m.Summary.TotalFiles, m.Summary.TotalLOC))
+		if len(m.Summary.Languages) > 0 {
+			names := make([]string, 0, len(m.Summary.Languages))
+			for _, l := range m.Summary.Languages {
+				names = append(names, l.Name)
+			}
+			b.WriteString(fmt.Sprintf("**Languages:** %s\n\n", strings.Join(names, ", ")))
+		}
+		if m.Summary.Organization != "" {
+			b.WriteString(fmt.Sprintf("**Organization:** %s\n\n", m.Summary.Organization))
+		}
+		if m.Summary.TotalFindings > 0 {
+			parts := make([]string, 0, len(m.Summary.BySeverity))
+			for _, sev := range []string{"high", "medium", "low", "unknown"} {
+				if n, ok := m.Summary.BySeverity[sev]; ok && n > 0 {
+					parts = append(parts, fmt.Sprintf("%s: %d", sev, n))
+				}
+			}
+			b.WriteString(fmt.Sprintf("**Findings:** %d (%s)\n\n", m.Summary.TotalFindings, strings.Join(parts, ", ")))
+		}
+	}
+
 	b.WriteString("## Categories\n\n")
 	b.WriteString("| Category | Status | Details | Notes | Link |\n")
 	b.WriteString("|----------|--------|---------|-------|------|\n")

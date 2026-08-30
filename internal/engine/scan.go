@@ -253,6 +253,13 @@ func buildManifest(repoPath string, check *schema.TinkitCheck, cfg *config.Tinki
 		toolVersions[result.DatasetTool] = tv
 	}
 
+	// The summary collects values the run already produced — size from
+	// check.Stats, counts from the per-category totals above, and severity
+	// totals by iterating Finding.Severity on the finding-bearing categories.
+	// Nothing is re-derived: a summary that disagrees with the categories it
+	// summarises is worse than no summary.
+	summary := buildSummary(check, results, categories)
+
 	manifest := &schema.TinkitManifest{
 		TinkitSchemaVersion: schema.TinkitSchemaVersion,
 		Run: schema.RunInfo{
@@ -265,9 +272,64 @@ func buildManifest(repoPath string, check *schema.TinkitCheck, cfg *config.Tinki
 		},
 		ToolVersions: toolVersions,
 		Categories:   categories,
+		Summary:      summary,
 	}
 
 	return manifest, nil
+}
+
+// buildSummary collects the repository overview from output the run already
+// produced: size from check.Stats, counts from the category totals that
+// buildManifest just computed, and severity buckets by iterating
+// Finding.Severity across the finding-bearing categories (security, secrets,
+// platforms IaC, dependencies). Nothing is re-derived from raw tool output —
+// the summary must agree with the categories it summarises.
+func buildSummary(check *schema.TinkitCheck, results map[string]*adapters.CategoryResult, categories map[string]schema.CategoryInfo) *schema.Summary {
+	// Languages sorted by name for deterministic output (§2.1).
+	langs := make([]schema.LanguageSummary, len(check.Stats.Languages))
+	for i, l := range check.Stats.Languages {
+		langs[i] = schema.LanguageSummary{Name: l.Name, Files: l.FileCount, LOC: l.LOC}
+	}
+	sort.Slice(langs, func(i, j int) bool { return langs[i].Name < langs[j].Name })
+
+	bySeverity := make(map[string]int)
+
+	for cat, result := range results {
+		switch cat {
+		case "security", "secrets":
+			for _, f := range result.Findings {
+				bySeverity[f.Severity]++
+			}
+		case "platforms":
+			for _, f := range result.IaCFindings {
+				bySeverity[f.Severity]++
+			}
+		case "dependencies":
+			for _, pkg := range result.Packages {
+				for _, v := range pkg.Vulnerabilities {
+					bySeverity[v.Severity]++
+				}
+			}
+		}
+	}
+
+	totalFindings := 0
+	for _, n := range bySeverity {
+		totalFindings += n
+	}
+
+	return &schema.Summary{
+		TotalFiles:     check.Stats.TotalFiles,
+		TotalLOC:       check.Stats.TotalLOC,
+		Languages:      langs,
+		Organization:   string(check.CodeOrganization.Style),
+		BySeverity:     bySeverity,
+		TotalFindings:  totalFindings,
+		TotalPackages:  categories["dependencies"].TotalPackages,
+		TotalEndpoints: categories["api"].TotalEndpoints,
+		TotalTables:    categories["database"].TotalTables,
+		TotalCommits:   categories["git_history"].TotalCommits,
+	}
 }
 
 // countTables returns the number of distinct table names across all sources.
