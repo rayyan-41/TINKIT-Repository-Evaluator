@@ -84,27 +84,33 @@ func extractDBSchemas(repoPath string, excluder *pathfilter.Excluder) ([]schema.
 		}
 
 		ext := filepath.Ext(path)
-		if ext != ".py" && ext != ".js" && ext != ".ts" && ext != ".java" && ext != ".rb" && ext != ".sql" && ext != ".prisma" {
+		if len(ExtractorsForExt(ext, "db")) == 0 {
 			return nil
 		}
 
 		var tables []schema.Table
-		switch ext {
-		case ".java":
+		// The dispatch is keyed on the db extractor's Kind for this extension,
+		// read from the single registry. The previous switch hardcoded every
+		// extension; adding a new ORM without updating this switch silently
+		// skipped its files. Now the extension gate above already confirmed a
+		// db extractor claims this extension, so the switch only names the
+		// parser each Kind maps to.
+		kinds := ExtractorsForExt(ext, "db")
+		kind := kinds[0]
+		switch kind {
+		case "hibernate":
 			tables, err = extractJPATables(path)
-		case ".sql":
-			// A repo can define its schema in raw DDL with no ORM anywhere --
-			// raw JDBC, database/sql, migration-driven projects. See
-			// sql_ddl.go for why that is a second path to the same
-			// schema.Table output, not a fallback bolted onto this one.
+		case "sql_ddl":
 			tables, err = extractSQLDDLTables(path)
-		case ".prisma":
+		case "prisma":
 			tables, err = extractPrismaTables(path)
-		case ".ts":
+		case "typeorm":
 			tables, err = extractTypeORMTables(path)
-		case ".rb":
+		case "activerecord":
 			tables, err = extractActiveRecordTables(path)
 		default:
+			// SQLAlchemy and Django ORM both parse .py files through the same
+			// introspection path; the default covers both.
 			tables, err = extractTablesFromFile(path)
 		}
 		if err != nil || len(tables) == 0 {
