@@ -73,6 +73,33 @@ func WriteAPIShards(latestDir string, index *schema.APIIndex, shards map[string]
 	return nil
 }
 
+// WriteCategoryIndexShards writes a sharded category as <category>/_index.json
+// plus <category>/shards/*.json. The index names every shard so a consumer can
+// discover them without listing the directory -- the same shape api/_index.json
+// already uses. The caller supplies the index and a map of shard-name to
+// arbitrary JSON-serialisable content; the function does not decide what to
+// shard or how many records each shard holds.
+func WriteCategoryIndexShards(latestDir, category string, index *schema.CategoryIndex, shards map[string]interface{}) error {
+	catDir := filepath.Join(latestDir, category)
+	shardsDir := filepath.Join(catDir, "shards")
+
+	if err := os.MkdirAll(shardsDir, 0755); err != nil {
+		return fmt.Errorf("creating %s shards dir: %w", category, err)
+	}
+
+	if err := writeJSON(filepath.Join(catDir, "_index.json"), index); err != nil {
+		return err
+	}
+
+	for name, shard := range shards {
+		if err := writeJSON(filepath.Join(shardsDir, name+".json"), shard); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 func writeJSON(path string, v interface{}) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return fmt.Errorf("creating dir for %s: %w", path, err)
