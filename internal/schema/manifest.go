@@ -5,6 +5,11 @@ type TinkitManifest struct {
 	Run                 RunInfo                 `json:"run"`
 	ToolVersions        map[string]ToolVersion  `json:"tool_versions"`
 	Categories          map[string]CategoryInfo `json:"categories"`
+	// Index points at the inverted index (.tinkit/latest/index/), so a
+	// consumer discovers it by reading tinkit.json rather than by guessing
+	// a filename. Additive and omitempty: an older schema or a scan that
+	// produced no index serialises with no index key at all.
+	Index *IndexInfo `json:"index,omitempty"`
 }
 
 type RunInfo struct {

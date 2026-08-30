@@ -105,6 +105,13 @@ func RunScan(repoPath string, check *schema.TinkitCheck, lock *config.TinkitLock
 		return nil, fmt.Errorf("writing shards: %w", err)
 	}
 
+	// §14 / C1: build the inverted index from the same in-memory results
+	// the shards are built from, so a consuming agent can ask "what touches
+	// this file?" without opening every shard and joining on path.
+	if err := output.BuildAndWriteIndex(latestDir, absPath, results); err != nil {
+		return nil, fmt.Errorf("writing index: %w", err)
+	}
+
 	if err := output.WriteManifest(absPath, manifest); err != nil {
 		return nil, fmt.Errorf("writing manifest: %w", err)
 	}
@@ -265,6 +272,7 @@ func buildManifest(repoPath string, check *schema.TinkitCheck, cfg *config.Tinki
 		},
 		ToolVersions: toolVersions,
 		Categories:   categories,
+		Index:        &schema.IndexInfo{Path: ".tinkit/latest/index"},
 	}
 
 	return manifest, nil
