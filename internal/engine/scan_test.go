@@ -106,7 +106,7 @@ func TestBuildManifest(t *testing.T) {
 		},
 	}
 
-	manifest, err := buildManifest(check, cfg, results, nil, 7, nil, 0)
+	manifest, err := buildManifest("", check, cfg, results, nil, 7, nil, 0)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestBuildManifest_APIEntryPointsAtIndexNotMissingFile(t *testing.T) {
 	}
 
 	grouped := SelectAPIGrouping(endpoints, check.CodeOrganization)
-	manifest, err := buildManifest(check, cfg, results, nil, 1, grouped, 0)
+	manifest, err := buildManifest("", check, cfg, results, nil, 1, grouped, 0)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -196,4 +196,45 @@ func TestCountTables_DeduplicatesAcrossSources(t *testing.T) {
 			t.Errorf("countTables = %d, want 0", got)
 		}
 	})
+}
+
+
+// The four statuses are unchanged by coverage: a compose-only repo still
+// reports succeeded_empty, now with populated inputs_skipped.
+func TestBuildManifest_ComposeOnlyStatusUnchanged(t *testing.T) {
+	dir := t.TempDir()
+	check := &schema.TinkitCheck{
+		Repo: schema.RepoInfo{Path: dir, CommitSHA: "abc123", Branch: "main"},
+	}
+	cfg := config.DefaultConfig()
+
+	results := map[string]*adapters.CategoryResult{
+		"platforms": {
+			Category: "platforms",
+			Status:   schema.StatusSucceededEmpty,
+			Coverage: &schema.Coverage{
+				InputsPresent:  []string{"compose.yml"},
+				InputsAnalyzed: []string{},
+				InputsSkipped: []schema.SkippedInput{
+					{Path: "compose.yml", Reason: "checkov 3.3.9 has no docker_compose framework"},
+				},
+			},
+		},
+	}
+
+	manifest, err := buildManifest(dir, check, cfg, results, nil, 1, nil, 0)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	platforms := manifest.Categories["platforms"]
+	if platforms.Status != schema.StatusSucceededEmpty {
+		t.Errorf("status should be succeeded_empty, got %q", platforms.Status)
+	}
+	if platforms.Coverage == nil {
+		t.Fatal("expected coverage in manifest")
+	}
+	if len(platforms.Coverage.InputsSkipped) != 1 {
+		t.Errorf("expected 1 skipped input, got %d", len(platforms.Coverage.InputsSkipped))
+	}
 }

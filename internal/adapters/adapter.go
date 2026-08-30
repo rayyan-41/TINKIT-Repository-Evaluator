@@ -37,6 +37,15 @@ type RunOptions struct {
 	CallGraphRules string
 	// Mode is the run's analysis depth: auto, fast or complete.
 	Mode string
+	// ToolVersions is the binary version of each tool, read from
+	// tinkit.lock. An adapter needs it to write a reason a reader can act
+	// on -- "checkov 3.3.9 has no docker_compose framework" names a fact
+	// about a specific build, where "unsupported" names nothing. It is
+	// passed in rather than probed because probing checkov costs about 21
+	// seconds (see internal/tools/versioncache.go), and paying that on
+	// every scan to fill in a string is the multiplicative cost section 4
+	// of the agent guide warns about.
+	ToolVersions map[string]string
 }
 
 // FastMode reports whether this run skips the whole-repository analysis
@@ -106,6 +115,13 @@ type CategoryResult struct {
 	// the opposite of the section 2.1 provenance this field is for.
 	DatasetVersion string
 	DatasetTool    string
+	// Coverage records whether the tool could read the inputs that were
+	// present. An adapter populates this when the tool ran but could not
+	// process some of the files the detector found -- compose files are
+	// the motivating case, where checkov has no docker-compose framework.
+	// Additive and omitempty: a category that reports none serialises
+	// with no coverage key at all (section 2.1).
+	Coverage *schema.Coverage
 }
 
 // commandFailureReason builds a diagnosable reason string from a failed tool

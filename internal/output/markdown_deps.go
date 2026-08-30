@@ -67,16 +67,22 @@ func RenderPlatformsMarkdown(shard *schema.PlatformsShard) string {
 
 	if len(shard.IaCFindings) == 0 {
 		b.WriteString("*No IaC findings.*\n")
-		return b.String()
+	} else {
+		b.WriteString(fmt.Sprintf("**IaC findings:** %d\n\n", len(shard.IaCFindings)))
+		b.WriteString("| Severity | File | Line | Rule | Message |\n")
+		b.WriteString("|----------|------|------|------|---------|\n")
+
+		for _, f := range shard.IaCFindings {
+			b.WriteString(fmt.Sprintf("| %s | `%s` | %d-%d | %s | %s |\n",
+				f.Severity, f.File, f.LineStart, f.LineEnd, f.RuleID, f.Message))
+		}
 	}
 
-	b.WriteString(fmt.Sprintf("**IaC findings:** %d\n\n", len(shard.IaCFindings)))
-	b.WriteString("| Severity | File | Line | Rule | Message |\n")
-	b.WriteString("|----------|------|------|------|---------|\n")
-
-	for _, f := range shard.IaCFindings {
-		b.WriteString(fmt.Sprintf("| %s | `%s` | %d-%d | %s | %s |\n",
-			f.Severity, f.File, f.LineStart, f.LineEnd, f.RuleID, f.Message))
+	if shard.Coverage != nil && len(shard.Coverage.InputsSkipped) > 0 {
+		b.WriteString("\n**Inputs skipped:**\n\n")
+		for _, s := range shard.Coverage.InputsSkipped {
+			b.WriteString(fmt.Sprintf("- `%s`: %s\n", s.Path, s.Reason))
+		}
 	}
 
 	return b.String()

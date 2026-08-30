@@ -170,3 +170,110 @@ func TestTinkitDiff_RoundTrip(t *testing.T) {
 		t.Errorf("security new findings mismatch")
 	}
 }
+
+// Coverage is omitempty: a CategoryInfo with no Coverage must serialise with
+// no "coverage" key at all, so existing output stays byte-identical (§2.1).
+func TestCategoryInfo_CoverageOmitEmpty(t *testing.T) {
+	info := CategoryInfo{
+		Status: StatusSucceededEmpty,
+		Path:   ".tinkit/latest/platforms.json",
+	}
+	data, err := json.Marshal(info)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if _, ok := m["coverage"]; ok {
+		t.Errorf("coverage key should be absent when nil, got %s", data)
+	}
+}
+
+// Coverage round-trips through JSON: a non-nil Coverage must survive
+// marshal/unmarshal with all fields intact.
+func TestCategoryInfo_CoverageRoundTrip(t *testing.T) {
+	original := CategoryInfo{
+		Status: StatusSucceededEmpty,
+		Path:   ".tinkit/latest/platforms.json",
+		Coverage: &Coverage{
+			InputsPresent:  []string{"compose.yml"},
+			InputsAnalyzed: []string{},
+			InputsSkipped: []SkippedInput{
+				{Path: "compose.yml", Reason: "checkov 3.3.9 has no docker_compose framework"},
+			},
+		},
+	}
+	data, err := json.Marshal(original)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var decoded CategoryInfo
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if decoded.Coverage == nil {
+		t.Fatal("coverage should not be nil after round-trip")
+	}
+	if len(decoded.Coverage.InputsPresent) != 1 || decoded.Coverage.InputsPresent[0] != "compose.yml" {
+		t.Errorf("inputs_present mismatch: %v", decoded.Coverage.InputsPresent)
+	}
+	if len(decoded.Coverage.InputsSkipped) != 1 || decoded.Coverage.InputsSkipped[0].Path != "compose.yml" {
+		t.Errorf("inputs_skipped mismatch: %v", decoded.Coverage.InputsSkipped)
+	}
+}
+
+// PlatformsShard and DatabaseShard carry coverage through JSON round-trip.
+func TestPlatformsShard_CoverageRoundTrip(t *testing.T) {
+	original := &PlatformsShard{
+		TinkitSchemaVersion: TinkitSchemaVersion,
+		Category:            "platforms",
+		Status:              StatusSucceededEmpty,
+		DetectedPlatforms:   []string{},
+		IaCFindings:         []Finding{},
+		Coverage: &Coverage{
+			InputsPresent:  []string{"compose.yml"},
+			InputsAnalyzed: []string{},
+			InputsSkipped: []SkippedInput{
+				{Path: "compose.yml", Reason: "checkov 3.3.9 has no docker_compose framework"},
+			},
+		},
+	}
+	data, err := json.Marshal(original)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var decoded PlatformsShard
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if decoded.Coverage == nil {
+		t.Fatal("coverage should not be nil after round-trip")
+	}
+	if decoded.Coverage.InputsSkipped[0].Reason != original.Coverage.InputsSkipped[0].Reason {
+		t.Errorf("reason mismatch: got %q", decoded.Coverage.InputsSkipped[0].Reason)
+	}
+}
+
+// A PlatformsShard with nil Coverage must not emit a "coverage" key.
+func TestPlatformsShard_CoverageOmitEmpty(t *testing.T) {
+	shard := &PlatformsShard{
+		TinkitSchemaVersion: TinkitSchemaVersion,
+		Category:            "platforms",
+		Status:              StatusSucceededEmpty,
+		DetectedPlatforms:   []string{},
+		IaCFindings:         []Finding{},
+	}
+	data, err := json.Marshal(shard)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if _, ok := m["coverage"]; ok {
+		t.Errorf("coverage key should be absent when nil, got %s", data)
+	}
+}
