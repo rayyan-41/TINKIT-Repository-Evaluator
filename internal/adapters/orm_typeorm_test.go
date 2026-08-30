@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/rayyan-41/Tinkit/internal/schema"
 )
 
 // The database category reported succeeded_empty on every TypeORM repository:
@@ -226,5 +228,75 @@ export class User {
 	}
 	if rels["tag"] != "many_to_many" {
 		t.Errorf("tag: expected many_to_many, got %q", rels["tag"])
+	}
+}
+
+// TypeORM's own documentation writes the decorator and the property it
+// annotates on one line as often as on two. The first version of this
+// extractor required the property to start its own line, so every entity
+// written in the inline style produced zero columns, was dropped as empty,
+// and the repository reported no tables -- the exact silent failure the
+// extractor was added to remove.
+func TestExtractTypeORMTables_InlineDecorators(t *testing.T) {
+	src := `import { Entity, Column, PrimaryGeneratedColumn, ManyToOne, OneToMany } from 'typeorm';
+
+@Entity('organizations')
+export class Org {
+  @PrimaryGeneratedColumn() id: number;
+  @Column({ length: 100, unique: true }) name: string;
+  @OneToMany(() => Member, m => m.org) members: Member[];
+}
+
+@Entity()
+export class Member {
+  @PrimaryColumn() id: number;
+  @Column({ nullable: true }) email: string;
+  @ManyToOne(() => Org) org: Org;
+}
+`
+	dir := t.TempDir()
+	path := filepath.Join(dir, "entity.ts")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	tables, err := extractTypeORMTables(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tables) != 2 {
+		t.Fatalf("expected 2 tables, got %d: %+v", len(tables), tables)
+	}
+	if tables[0].Name != "organizations" {
+		t.Errorf("expected @Entity('organizations') to name the table, got %q", tables[0].Name)
+	}
+	if tables[1].Name != "member" {
+		t.Errorf("expected bare @Entity to fall back to the class name, got %q", tables[1].Name)
+	}
+
+	// The relation decorator nests parentheses. A non-greedy match would
+	// stop at the first ")" and read "Member" as the property name.
+	cols := map[string]schema.Column{}
+	for _, c := range tables[0].Columns {
+		cols[c.Name] = c
+	}
+	if len(cols) != 2 {
+		t.Fatalf("expected 2 columns on organizations, got %d: %+v", len(cols), tables[0].Columns)
+	}
+	if id, ok := cols["id"]; !ok || !id.PrimaryKey {
+		t.Errorf("expected id to be a primary key, got %+v", cols["id"])
+	}
+	if name, ok := cols["name"]; !ok || !name.Unique {
+		t.Errorf("expected name to be unique, got %+v", cols["name"])
+	}
+	if len(tables[0].Relationships) != 1 || tables[0].Relationships[0].ToTable != "member" {
+		t.Errorf("expected one relationship to member, got %+v", tables[0].Relationships)
+	}
+
+	// Member relates back to Org, whose @Entity argument renames the table
+	// to "organizations". The relationship must name the table, not the
+	// class, or it points at a table that does not exist.
+	if len(tables[1].Relationships) != 1 || tables[1].Relationships[0].ToTable != "organizations" {
+		t.Errorf("expected one relationship to organizations, got %+v", tables[1].Relationships)
 	}
 }

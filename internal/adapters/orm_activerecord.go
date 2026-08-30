@@ -196,7 +196,7 @@ func extractARModelTables(path string) ([]schema.Table, error) {
 
 		if m := arModelRe.FindStringSubmatch(line); m != nil {
 			flush()
-			table = &schema.Table{Name: strings.ToLower(m[1])}
+			table = &schema.Table{Name: railsTableName(m[1])}
 			continue
 		}
 
@@ -226,4 +226,56 @@ func extractARModelTables(path string) ([]schema.Table, error) {
 
 	flush()
 	return tables, scanner.Err()
+}
+
+// railsTableName maps a model class name onto the table name Rails derives
+// from it: the underscored, pluralised form. Account -> accounts,
+// UserProfile -> user_profiles, Category -> categories, Address ->
+// addresses.
+//
+// It matters because db/schema.rb and app/models/*.rb describe the same
+// table from two sides: schema.rb carries the columns, the model carries the
+// associations. Lowercasing the class name verbatim named the model's table
+// "account" while schema.rb named the same table "accounts", so countTables
+// in the scan orchestrator saw two tables where the database has one and
+// total_tables was overstated -- the same double-count this project already
+// paid for once in the SQL DDL path.
+//
+// Rails' own inflector also knows irregular plurals (person/people) and
+// uncountables (equipment). This implements the regular rules only: a model
+// with an irregular plural still names a table of its own, which is the
+// pre-existing behaviour rather than a new wrong answer.
+func railsTableName(class string) string {
+	return railsPluralize(railsUnderscore(class))
+}
+
+// railsUnderscore converts CamelCase to snake_case the way ActiveSupport's
+// underscore does for a demodulised class name.
+func railsUnderscore(s string) string {
+	var b strings.Builder
+	for i, r := range s {
+		if r >= 'A' && r <= 'Z' {
+			if i > 0 {
+				b.WriteByte('_')
+			}
+			b.WriteRune(r - 'A' + 'a')
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+func railsPluralize(s string) string {
+	switch {
+	case s == "":
+		return s
+	case strings.HasSuffix(s, "ch"), strings.HasSuffix(s, "sh"),
+		strings.HasSuffix(s, "s"), strings.HasSuffix(s, "x"), strings.HasSuffix(s, "z"):
+		return s + "es"
+	case len(s) > 1 && strings.HasSuffix(s, "y") && !strings.ContainsRune("aeiou", rune(s[len(s)-2])):
+		return s[:len(s)-1] + "ies"
+	default:
+		return s + "s"
+	}
 }

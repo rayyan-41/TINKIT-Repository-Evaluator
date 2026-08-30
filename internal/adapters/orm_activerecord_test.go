@@ -99,8 +99,8 @@ end
 		t.Fatalf("expected 1 table, got %d", len(tables))
 	}
 
-	if tables[0].Name != "user" {
-		t.Errorf("expected table name 'user', got %q", tables[0].Name)
+	if tables[0].Name != "users" {
+		t.Errorf("expected table name 'users', got %q", tables[0].Name)
 	}
 
 	if len(tables[0].Relationships) != 3 {
@@ -194,7 +194,36 @@ end
 	if len(tables) != 1 {
 		t.Fatalf("expected 1 table, got %d", len(tables))
 	}
-	if tables[0].Name != "legacy" {
-		t.Errorf("expected table name 'legacy', got %q", tables[0].Name)
+	if tables[0].Name != "legacies" {
+		t.Errorf("expected table name 'legacies', got %q", tables[0].Name)
+	}
+}
+
+// A model class and db/schema.rb describe the same table from two sides. The
+// model's table name is derived, not written down, so it has to be derived
+// the way Rails derives it -- otherwise the two sources name two tables and
+// the scan's total_tables counts the same table twice.
+func TestRailsTableName(t *testing.T) {
+	cases := []struct {
+		class string
+		want  string
+	}{
+		{"Account", "accounts"},
+		{"UserProfile", "user_profiles"},
+		{"Category", "categories"},
+		{"Address", "addresses"},
+		{"Box", "boxes"},
+		{"Match", "matches"},
+		{"Dish", "dishes"},
+		{"Legacy", "legacies"},
+		{"Day", "days"},
+		{"Status", "statuses"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.class, func(t *testing.T) {
+			if got := railsTableName(tc.class); got != tc.want {
+				t.Errorf("railsTableName(%q) = %q, want %q", tc.class, got, tc.want)
+			}
+		})
 	}
 }

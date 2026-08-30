@@ -89,11 +89,15 @@ model Post {
 	}
 
 	// Post has a many_to_one relationship to User via the author field.
+	// The target is the table User maps to ("users" via @@map), not the
+	// model name. Naming the model meant a relationship pointed at a table
+	// that does not exist, so a consumer joining relationships to tables
+	// found nothing and had to go read schema.prisma itself.
 	if len(tables[1].Relationships) != 1 {
 		t.Fatalf("expected 1 relationship on post, got %d", len(tables[1].Relationships))
 	}
-	if r := tables[1].Relationships[0]; r.ToTable != "user" || r.Type != "many_to_one" {
-		t.Errorf("post relationship = %+v, want many_to_one to user", r)
+	if r := tables[1].Relationships[0]; r.ToTable != "users" || r.Type != "many_to_one" {
+		t.Errorf("post relationship = %+v, want many_to_one to users", r)
 	}
 }
 

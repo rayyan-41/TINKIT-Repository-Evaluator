@@ -41,21 +41,33 @@ func extractPrismaTables(path string) ([]schema.Table, error) {
 	defer f.Close()
 
 	var (
-		tables     []schema.Table
-		table      *schema.Table
-		modelNames map[string]bool // track model names for relationship detection
+		tables []schema.Table
+		table  *schema.Table
 	)
-	modelNames = make(map[string]bool)
 
-	// First pass: collect all model names so we can detect relationships.
-	// A field whose type is another model name becomes a relationship.
+	// First pass: map every model name to the table it actually becomes,
+	// so a relationship can name the table rather than the model.
+	//
+	// The two differ whenever a model carries @@map. Emitting the model
+	// name meant a relationship pointed at "post" while the table it
+	// referred to was called "blog_posts", so a consumer joining
+	// relationships to tables found nothing and had to go back and read
+	// the schema itself -- which is the work this output exists to have
+	// already done.
 	content, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
+	modelTable := make(map[string]string)
+	lastModel := ""
 	for _, line := range strings.Split(string(content), "\n") {
 		if m := prismaModelRe.FindStringSubmatch(line); m != nil {
-			modelNames[m[1]] = true
+			lastModel = m[1]
+			modelTable[lastModel] = strings.ToLower(lastModel)
+			continue
+		}
+		if m := prismaMapRe.FindStringSubmatch(line); m != nil && lastModel != "" {
+			modelTable[lastModel] = m[1]
 		}
 	}
 
@@ -113,12 +125,12 @@ func extractPrismaTables(path string) ([]schema.Table, error) {
 			// A field whose type is another model becomes a relationship.
 			// The optional marker ? and list marker [] both matter: ? means
 			// zero-or-one (many_to_one), [] means zero-or-many (one_to_many).
-			if modelNames[fieldType] {
+			if target, ok := modelTable[fieldType]; ok {
 				relType := "many_to_one"
 				if isList {
 					relType = "one_to_many"
 				}
-				addRelationship(table, strings.ToLower(fieldType), relType)
+				addRelationship(table, target, relType)
 				// Skip adding a column for relationship fields -- they are
 				// associations, not scalar columns. The foreign key column
 				// is implicit in Prisma's relation syntax.

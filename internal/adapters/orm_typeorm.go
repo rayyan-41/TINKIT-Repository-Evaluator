@@ -32,7 +32,20 @@ var (
 	typeormManyToManyRe = regexp.MustCompile(`^\s*@ManyToMany\s*\(\s*(?:\(\s*\)\s*=>\s*(\w+))?`)
 
 	// A field declaration: name: type; with optional default.
-	typeormFieldRe = regexp.MustCompile(`^\s+(\w+)\s*:\s*(\w+(?:\[\])?)\s*(?:=\s*([^;]+?))?\s*;`)
+	//
+	// The anchor is `^\s*` rather than `^\s+` because the decorator is
+	// stripped off the front of the line before this runs. Requiring
+	// leading whitespace meant a field written on the same line as its
+	// decorator -- `@PrimaryGeneratedColumn() id: number;`, which is
+	// idiomatic TypeORM and the style TypeORM's own documentation uses --
+	// matched nothing, so every entity written that way produced zero
+	// columns, was dropped as empty, and the repository reported no
+	// tables at all. That is the silent failure this extractor exists to
+	// close, reintroduced one level down.
+	typeormFieldRe = regexp.MustCompile(`^\s*(\w+)\s*:\s*(\w+(?:\[\])?)\s*(?:=\s*([^;]+?))?\s*;`)
+
+	// A leading decorator: @Name, optionally with a balanced argument list.
+	typeormLeadingDecoratorRe = regexp.MustCompile(`^\s*@\w+`)
 
 	// Attribute parsing within decorator arguments.
 	typeormLengthRe   = regexp.MustCompile(`length\s*:\s*(\d+)`)
@@ -79,6 +92,8 @@ func extractTypeORMTables(path string) ([]schema.Table, error) {
 		}
 	}
 
+	entityTable := typeORMEntityTables(path)
+
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 
@@ -114,8 +129,8 @@ func extractTypeORMTables(path string) ([]schema.Table, error) {
 		if table != nil {
 			collectTypeORMAnnotations(line, &ann)
 
-			if m := typeormFieldRe.FindStringSubmatch(line); m != nil {
-				addTypeORMColumn(table, m[1], m[2], m[3], &ann)
+			if m := typeormFieldRe.FindStringSubmatch(stripTypeORMDecorators(line)); m != nil {
+				addTypeORMColumn(table, m[1], m[2], m[3], &ann, entityTable)
 				ann.reset()
 			}
 		}
@@ -164,11 +179,20 @@ func collectTypeORMAnnotations(line string, ann *typeormFieldAnnotations) {
 	}
 }
 
-func addTypeORMColumn(table *schema.Table, fieldName, fieldType, defaultExpr string, ann *typeormFieldAnnotations) {
+func addTypeORMColumn(table *schema.Table, fieldName, fieldType, defaultExpr string, ann *typeormFieldAnnotations, entityTable map[string]string) {
 	// A relationship field is an association, not a scalar column. It
 	// contributes the relationship but no column.
 	if ann.relationKind != "" && ann.relationTarget != "" {
-		addRelationship(table, strings.ToLower(ann.relationTarget), ann.relationKind)
+		// The relationship names the table the target entity maps to, not
+		// the entity class. @Entity('organizations') on class Org meant a
+		// relation to Org was emitted as "org" while the table it refers
+		// to is called "organizations", so a consumer joining relationships
+		// to tables found nothing and had to go read the entity itself.
+		target, ok := entityTable[ann.relationTarget]
+		if !ok {
+			target = strings.ToLower(ann.relationTarget)
+		}
+		addRelationship(table, target, ann.relationKind)
 		return
 	}
 
@@ -188,4 +212,97 @@ func addTypeORMColumn(table *schema.Table, fieldName, fieldType, defaultExpr str
 		col.Default = strings.TrimSpace(defaultExpr)
 	}
 	table.Columns = append(table.Columns, col)
+}
+
+// stripTypeORMDecorators removes any decorators from the front of a line and
+// returns what is left, so a field declaration can be read whether it sits on
+// its own line or shares one with the decorators that annotate it.
+//
+// Both styles are idiomatic and both appear in TypeORM's documentation:
+//
+//	@Column()
+//	email: string;
+//
+//	@Column({ length: 100 }) email: string;
+//
+// The argument list is walked with a paren counter rather than matched with a
+// regular expression because a relation decorator nests parentheses --
+// `@OneToMany(() => Member, m => m.org)` -- and a non-greedy match would stop
+// at the first `)`, leaving `=> Member, m => m.org) members: Member[];` behind
+// and reading `Member` as the field name.
+func stripTypeORMDecorators(line string) string {
+	rest := line
+	for {
+		loc := typeormLeadingDecoratorRe.FindStringIndex(rest)
+		if loc == nil {
+			return rest
+		}
+		rest = rest[loc[1]:]
+		trimmed := strings.TrimLeft(rest, " 	")
+		if !strings.HasPrefix(trimmed, "(") {
+			// A bare decorator such as `@Index` with no argument list.
+			rest = trimmed
+			continue
+		}
+		depth := 0
+		end := -1
+		for i, r := range trimmed {
+			switch r {
+			case '(':
+				depth++
+			case ')':
+				depth--
+				if depth == 0 {
+					end = i
+				}
+			}
+			if end >= 0 {
+				break
+			}
+		}
+		if end < 0 {
+			// Unbalanced -- the argument list continues onto the next
+			// line, so there is no field declaration on this one.
+			return ""
+		}
+		rest = trimmed[end+1:]
+	}
+}
+
+// typeORMEntityTables maps every entity class in a file to the table name it
+// resolves to, so a relation decorator naming a class can be emitted as the
+// table that class becomes.
+//
+// It reads the file a second time rather than deferring resolution because a
+// relation can name an entity declared further down the same file, and a
+// single forward pass would resolve it against a map that is not yet
+// complete. An entity in another file is not resolvable here and keeps the
+// lowercased class name, which is what the extractor emitted for every
+// relation before.
+func typeORMEntityTables(path string) map[string]string {
+	out := make(map[string]string)
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return out
+	}
+	pending := false
+	pendingName := ""
+	for _, line := range strings.Split(string(content), "\n") {
+		if m := typeormEntityRe.FindStringSubmatch(line); m != nil {
+			pending = true
+			pendingName = m[1]
+		}
+		if m := typeormClassRe.FindStringSubmatch(line); m != nil {
+			if pending {
+				name := pendingName
+				if name == "" {
+					name = strings.ToLower(m[1])
+				}
+				out[m[1]] = name
+			}
+			pending = false
+			pendingName = ""
+		}
+	}
+	return out
 }
