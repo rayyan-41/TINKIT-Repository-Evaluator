@@ -2,8 +2,14 @@ package adapters
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/rayyan-41/Tinkit/internal/pathfilter"
@@ -40,9 +46,28 @@ func (a *SemgrepAdapter) Run(ctx context.Context, repoPath string, opts RunOptio
 		return ToolNotInstalled("security", "opengrep", tools.InstallHint("opengrep")), nil
 	}
 
+	rules := opts.SecurityRules
+	if rules == "" {
+		rules = DefaultSecurityRules
+	}
+	datasetVersion := rulesetDatasetVersion(rules)
+
 	cmd := exec.CommandContext(ctx, bin, semgrepScanArgs(repoPath, opts, opts.SecurityRules)...)
 	output, err := cmd.Output()
 	if err != nil {
+		// A network failure fetching the "auto" ruleset is not a scan
+		// failure -- the adapter was never given a local ruleset, so the
+		// stage's precondition was unmet. Reclassifying to not_applicable
+		// lets the seven other categories survive an air-gapped machine
+		// or a transient registry outage, instead of aborting the entire
+		// scan with exit code 3.
+		if isNetworkRulesetFailure(rules, err) {
+			return &CategoryResult{
+				Category: "security",
+				Status:   schema.StatusNotApplicable,
+				Reason:   `security.rules is "auto", which fetches the community ruleset over the network, and the fetch failed. Set security.rules to a local ruleset directory for offline or reproducible runs.`,
+			}, nil
+		}
 		return &CategoryResult{
 			Category: "security",
 			Status:   schema.StatusFailed,
@@ -65,9 +90,11 @@ func (a *SemgrepAdapter) Run(ctx context.Context, repoPath string, opts RunOptio
 	}
 
 	return &CategoryResult{
-		Category: "security",
-		Status:   status,
-		Findings: findings,
+		Category:       "security",
+		Status:         status,
+		Findings:       findings,
+		DatasetVersion: datasetVersion,
+		DatasetTool:    engine,
 	}, nil
 }
 
@@ -162,12 +189,13 @@ func semgrepScanArgs(repoPath string, opts RunOptions, config string) []string {
 // DefaultSecurityRules is the ruleset the SAST engine runs with when the config
 // names none.
 //
-// "auto" resolves the community ruleset over the network at scan time, so the
-// rules are not pinned and two runs a month apart can legitimately differ. That
-// sits awkwardly with section 2.1, which is why security.rules is a config key:
-// a repo that needs reproducible security output points it at a checked-in
-// rules directory or a pinned git ref, and the manifest records whichever was
-// used.
+// The manifest now records which ruleset actually ran (dataset_version on the
+// security tool_versions entry), so a consumer can tell whether two scans are
+// comparable. When security.rules is "auto" -- the default -- the ruleset is
+// fetched over the network at scan time and is therefore unpinned: the
+// byte-identical guarantee in section 2.1 does not cover the security category
+// until security.rules points at a local directory whose contents are
+// version-controlled alongside the repository.
 const DefaultSecurityRules = "auto"
 
 // semgrepSeverity maps the engine's ERROR/WARNING/INFO scale onto the
@@ -190,4 +218,147 @@ func semgrepSeverity(s string) string {
 	default:
 		return strings.ToLower(s)
 	}
+}
+
+// rulesetDatasetVersion reports the identity of the ruleset the security
+// adapter will run with, so the manifest can record it.
+//
+// When security.rules names a local path that exists on disk -- a directory
+// of .yaml/.yml rule files, or a single rule file -- the identity is a
+// sha256 digest of those files. The digest covers the relative slash path
+// and then the bytes of each file, in sorted path order, so it is
+// identical on Windows and Linux (pathfilter.Slash, never filepath.ToSlash:
+// a digest that differed by host separator would read as a determinism
+// break when nothing changed). When security.rules is "auto" or anything
+// else that does not resolve to a local path, the identity is a marker
+// that the ruleset was fetched over the network and is therefore unpinned.
+func rulesetDatasetVersion(rules string) string {
+	if isLocalRulesPath(rules) {
+		return digestLocalRules(rules)
+	}
+	return "auto (unpinned: resolved over the network at scan time)"
+}
+
+// isLocalRulesPath reports whether rules resolves to something on disk:
+// a directory, or a .yaml/.yml file.
+func isLocalRulesPath(rules string) bool {
+	info, err := os.Stat(rules)
+	if err != nil {
+		return false
+	}
+	if info.IsDir() {
+		return true
+	}
+	ext := strings.ToLower(filepath.Ext(rules))
+	return ext == ".yaml" || ext == ".yml"
+}
+
+// digestLocalRules produces a sha256 digest of the rule files under the
+// given path. For a directory, it walks all .yaml/.yml files in sorted
+// path order, hashing the relative slash path and then the file bytes.
+// For a single file, it hashes just the file bytes.
+//
+// pathfilter.Slash is used -- never filepath.ToSlash -- so the digest is
+// identical on Windows and Linux. A digest that differed by host
+// separator would read as a determinism break when nothing changed; that
+// exact class of bug is why the rule exists.
+func digestLocalRules(rules string) string {
+	h := sha256.New()
+
+	info, err := os.Stat(rules)
+	if err != nil {
+		return ""
+	}
+
+	var files []string
+	if info.IsDir() {
+		entries, err := os.ReadDir(rules)
+		if err != nil {
+			return ""
+		}
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			ext := strings.ToLower(filepath.Ext(e.Name()))
+			if ext == ".yaml" || ext == ".yml" {
+				files = append(files, filepath.Join(rules, e.Name()))
+			}
+		}
+		sort.Strings(files)
+	} else {
+		files = []string{rules}
+	}
+
+	for _, f := range files {
+		rel, err := filepath.Rel(rules, f)
+		if err != nil {
+			rel = filepath.Base(f)
+		}
+		slashPath := pathfilter.Slash(rel)
+		fmt.Fprintf(h, "%s", slashPath)
+
+		data, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		h.Write(data)
+	}
+
+	return fmt.Sprintf("sha256:%x", h.Sum(nil))[:20]
+}
+
+// isNetworkRulesetFailure reports whether a command failure was caused by
+// the SAST engine's inability to fetch the "auto" ruleset over the
+// network. Only this specific cause is reclassified to not_applicable;
+// a rule syntax error, a crash, a timeout, or an OOM stays failed.
+//
+// The match is on whole phrases, not on single words. The first version
+// of this function matched any stderr containing "http", "timeout",
+// "resolve", "fetch" or "download", which is text that appears in a
+// great many unrelated engine errors -- a crash whose stderr merely
+// quoted a URL would have been reported as not_applicable, and the scan
+// would have exited 0 saying nothing was wrong with the security stage.
+// Reclassifying a genuine failure into "we did not look" is the silent
+// failure this whole change set exists to remove, so the cost of a false
+// positive here is much higher than the cost of a false negative: an
+// unrecognised network message stays failed, which is loud and correct.
+func isNetworkRulesetFailure(rules string, err error) bool {
+	if rules != "" && rules != DefaultSecurityRules {
+		return false
+	}
+
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		return false
+	}
+	stderr := strings.ToLower(string(exitErr.Stderr))
+
+	// Phrases the engine and its HTTP stack emit when the registry cannot
+	// be reached. Each names a transport or resolution failure explicitly;
+	// none of them can be produced by a rule that merely mentions a URL.
+	networkPhrases := []string{
+		"failed to download config",
+		"failed to download rules",
+		"failed to fetch",
+		"could not fetch",
+		"unable to fetch",
+		"error fetching",
+		"failed to connect",
+		"connection refused",
+		"connection reset",
+		"connection timed out",
+		"network is unreachable",
+		"temporary failure in name resolution",
+		"name or service not known",
+		"no such host",
+		"could not reach the registry",
+		"unable to reach the registry",
+	}
+	for _, phrase := range networkPhrases {
+		if strings.Contains(stderr, phrase) {
+			return true
+		}
+	}
+	return false
 }
