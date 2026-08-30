@@ -88,26 +88,14 @@ var (
 	nestTSMethodRe = regexp.MustCompile(`^\s*(?:async\s+)?(\w+)\s*\(`)
 )
 
-// routeExtractorsFor returns the patterns that apply to a given source file.
-//
-// Every pattern used to be run against every file. A Python decorator like
-// @app.post("/auth/login") matches both the FastAPI and the Express pattern,
-// so each such route was counted twice -- inflating total_endpoints and
-// duplicating entries inside the shards.
+// routeExtractorsFor returns the Kind of every api extractor that claims the
+// given extension, sorted so the answer does not depend on registry order. A
+// Python decorator like @app.post("/auth/login") matches both the FastAPI and
+// the Express pattern, so running every regex against every file counted each
+// such route twice -- this gate, derived from the single registry, prevents
+// that without hardcoding the mapping in two places.
 func routeExtractorsFor(ext string) []string {
-	switch ext {
-	case ".py":
-		return []string{"fastapi", "flask", "django"}
-	case ".js":
-		return []string{"express"}
-	case ".ts":
-		return []string{"express", "nest"}
-	case ".java":
-		return []string{"spring"}
-	case ".rb":
-		return []string{"rails"}
-	}
-	return nil
+	return ExtractorsForExt(ext, "api")
 }
 
 func appliesTo(kinds []string, kind string) bool {
@@ -144,7 +132,7 @@ func extractEndpoints(repoPath string, excluder *pathfilter.Excluder) ([]schema.
 		}
 
 		ext := filepath.Ext(path)
-		if ext != ".py" && ext != ".js" && ext != ".ts" && ext != ".java" && ext != ".rb" {
+		if len(routeExtractorsFor(ext)) == 0 {
 			return nil
 		}
 

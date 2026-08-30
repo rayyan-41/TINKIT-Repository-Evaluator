@@ -84,30 +84,27 @@ func extractDBSchemas(repoPath string, excluder *pathfilter.Excluder) ([]schema.
 		}
 
 		ext := filepath.Ext(path)
-		if ext != ".py" && ext != ".js" && ext != ".ts" && ext != ".java" && ext != ".rb" && ext != ".sql" && ext != ".prisma" {
+		parsers := DBParsersForExt(ext)
+		if len(parsers) == 0 {
 			return nil
 		}
 
+		// Both the extension gate and the parser choice come from the single
+		// registry in extractors.go, so there is no switch here to drift out of
+		// step with it. The switch this replaced keyed on the first of the
+		// extension's kinds and let every kind it did not name fall through to
+		// the Python parser, which was correct only because the two rules
+		// sharing .py happen to share a parser -- the next db extractor added
+		// would have been misrouted with nothing reporting it.
 		var tables []schema.Table
-		switch ext {
-		case ".java":
-			tables, err = extractJPATables(path)
-		case ".sql":
-			// A repo can define its schema in raw DDL with no ORM anywhere --
-			// raw JDBC, database/sql, migration-driven projects. See
-			// sql_ddl.go for why that is a second path to the same
-			// schema.Table output, not a fallback bolted onto this one.
-			tables, err = extractSQLDDLTables(path)
-		case ".prisma":
-			tables, err = extractPrismaTables(path)
-		case ".ts":
-			tables, err = extractTypeORMTables(path)
-		case ".rb":
-			tables, err = extractActiveRecordTables(path)
-		default:
-			tables, err = extractTablesFromFile(path)
+		for _, parse := range parsers {
+			parsed, perr := parse(path)
+			if perr != nil {
+				continue
+			}
+			tables = append(tables, parsed...)
 		}
-		if err != nil || len(tables) == 0 {
+		if len(tables) == 0 {
 			return nil
 		}
 
