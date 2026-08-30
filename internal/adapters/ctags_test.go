@@ -1,6 +1,7 @@
 package adapters
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -185,5 +186,35 @@ not json at all
 	}
 	if len(symbols) != 2 {
 		t.Errorf("expected 2 symbols (malformed line skipped), got %d", len(symbols))
+	}
+}
+
+// A binary called ctags is not necessarily Universal Ctags. Exuberant Ctags
+// -- a different program of the same name -- ships with Strawberry Perl and
+// sits on PATH on the Windows CI runner. It has no --output-format, so the
+// invocation exits 1; the first version of this adapter called that a failed
+// stage, and section 8 makes a scan all-or-nothing, so an optional symbol
+// index being the wrong vintage of a tool aborted the run and wrote no
+// manifest at all -- with eight categories already successfully scanned.
+//
+// Nothing this adapter does may return StatusFailed. That is invariant 5, and
+// this test is the lock on it.
+func TestCtagsNeverFailsTheScan(t *testing.T) {
+	src, err := os.ReadFile("ctags.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(src), "StatusFailed") {
+		t.Error("ctags.go returns StatusFailed somewhere; a failed stage aborts the whole scan (section 8), " +
+			"and the symbol index is an addition to the output that must never be able to take down the categories that worked")
+	}
+}
+
+// isUniversalCtags must reject a binary that is not Universal Ctags rather
+// than letting the adapter discover it by running an unsupported flag.
+func TestIsUniversalCtagsRejectsOtherBinaries(t *testing.T) {
+	ctx := context.Background()
+	if isUniversalCtags(ctx, filepath.Join(t.TempDir(), "does-not-exist")) {
+		t.Error("a missing binary must not be reported as Universal Ctags")
 	}
 }

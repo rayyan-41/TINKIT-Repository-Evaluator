@@ -46,6 +46,21 @@ func (a *CtagsAdapter) Run(ctx context.Context, repoPath string, opts RunOptions
 		return ToolNotInstalled("symbols", "ctags", tools.InstallHint("universal-ctags")), nil
 	}
 
+	// A binary called ctags is not necessarily the one we need. Exuberant
+	// Ctags -- a different, unmaintained program of the same name -- ships
+	// with Strawberry Perl and lands on PATH on the Windows CI runner at
+	// C:/Strawberry/c/bin/ctags.exe. It has no --output-format, so the
+	// invocation below exits 1, and the first version of this adapter
+	// reported that as a failed stage. Section 8 makes a scan
+	// all-or-nothing, so an optional symbol index being the wrong vintage
+	// of a tool took down the eight categories that had worked and the run
+	// wrote no manifest at all. That is exactly what invariant 5 forbids.
+	if !isUniversalCtags(ctx, bin) {
+		return ToolNotInstalled("symbols", "ctags",
+			"the ctags on PATH is not Universal Ctags (Exuberant Ctags and its forks do not support --output-format=json). "+
+				tools.InstallHint("universal-ctags")), nil
+	}
+
 	// --output-format=json: one JSON object per line (JSONL).
 	// --fields=+n+K: include line numbers (n) and kind (K) in the output.
 	// -R: recurse into subdirectories.
@@ -66,18 +81,27 @@ func (a *CtagsAdapter) Run(ctx context.Context, repoPath string, opts RunOptions
 	cmd := exec.CommandContext(ctx, bin, args...)
 	output, err := cmd.Output()
 	if err != nil {
+		// not_applicable rather than failed, for the reason above: the
+		// symbol index is an addition to the output, and no addition may
+		// be able to abort a scan that has already produced eight working
+		// categories (section 8, invariant 5). The reason carries the
+		// tool's own stderr so the cause is still diagnosable.
 		return &CategoryResult{
 			Category: "symbols",
-			Status:   schema.StatusFailed,
-			Reason:   commandFailureReason(err),
+			Status:   schema.StatusNotApplicable,
+			Reason:   "ctags did not run: " + commandFailureReason(err),
 		}, nil
 	}
 
 	symbols, err := parseCtagsOutput(output, repoPath)
 	if err != nil {
+		// Same reasoning as the invocation failure above: an unparseable
+		// symbol dump must not abort a scan whose other eight categories
+		// succeeded. A ctags fork that accepts --output-format but emits
+		// something else would land here.
 		return &CategoryResult{
 			Category: "symbols",
-			Status:   schema.StatusFailed,
+			Status:   schema.StatusNotApplicable,
 			Reason:   "parsing ctags output: " + err.Error(),
 		}, nil
 	}
@@ -223,4 +247,18 @@ func parseCtagsOutput(output []byte, repoPath string) ([]schema.SymbolEntry, err
 	}
 
 	return entries, nil
+}
+
+// isUniversalCtags reports whether the binary is Universal Ctags rather than
+// one of the other programs installed under the name ctags.
+//
+// Universal Ctags prints a version banner beginning "Universal Ctags";
+// Exuberant Ctags prints "Exuberant Ctags". Asking is cheap -- ctags starts
+// in milliseconds, unlike checkov, so this needs no version cache.
+func isUniversalCtags(ctx context.Context, bin string) bool {
+	out, err := exec.CommandContext(ctx, bin, "--version").Output()
+	if err != nil {
+		return false
+	}
+	return strings.Contains(string(out), "Universal Ctags")
 }
