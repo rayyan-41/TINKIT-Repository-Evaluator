@@ -198,26 +198,19 @@ func semgrepScanArgs(repoPath string, opts RunOptions, config string) []string {
 // version-controlled alongside the repository.
 const DefaultSecurityRules = "auto"
 
-// semgrepSeverity maps the engine's ERROR/WARNING/INFO scale onto the
-// high/medium/low bands the rest of Tinkit's output uses.
+// semgrepSeverity maps the engine's ERROR/WARNING/INFO/CRITICAL scale onto
+// the five severity bands (critical/high/medium/low/unknown) defined in
+// schema.ValidSeverities.
 //
 // It previously passed the raw value through lowercased, so a security finding
 // read "error" while a dependency finding of comparable seriousness read
 // "high" -- the same field meaning two different things depending on which
-// stage produced it.
+// stage produced it. CRITICAL was also folded into high, so a consumer asking
+// "how many high-severity findings?" silently missed every finding whose
+// underlying tool drew the distinction. Both adapters now route through
+// schema.NormalizeSeverity so the vocabulary is defined in exactly one place.
 func semgrepSeverity(s string) string {
-	switch strings.ToUpper(strings.TrimSpace(s)) {
-	case "ERROR", "CRITICAL":
-		return "high"
-	case "WARNING":
-		return "medium"
-	case "INFO":
-		return "low"
-	case "":
-		return "unknown"
-	default:
-		return strings.ToLower(s)
-	}
+	return schema.NormalizeSeverity(s)
 }
 
 // rulesetDatasetVersion reports the identity of the ruleset the security

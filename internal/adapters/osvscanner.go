@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os/exec"
-	"strconv"
 	"strings"
 
 	"github.com/rayyan-41/Tinkit/internal/schema"
@@ -211,9 +210,18 @@ type osvVulnerability struct {
 	} `json:"affected"`
 }
 
-// severityLabel maps a CVSS base score onto the high/medium/low scale used
-// across Tinkit's output. maxScore is osv-scanner's own rolled-up figure, which
-// is preferred when present because it accounts for aliased advisories.
+// severityLabel maps a CVSS base score onto the five severity bands
+// (critical/high/medium/low/unknown) defined in schema.ValidSeverities.
+// maxScore is osv-scanner's own rolled-up figure, which is preferred when
+// present because it accounts for aliased advisories.
+//
+// The CVSS v3 qualitative bands are the industry vocabulary and OSV already
+// emits them correctly. Both the SAST and dependency adapters now route
+// through schema.NormalizeCVSSSeverity / schema.NormalizeSeverity so the
+// vocabulary is defined in exactly one place -- the previous per-adapter
+// mapping let "critical" appear in dependency findings but not in SAST
+// findings, so a consumer filtering on "high" silently missed findings whose
+// underlying tool drew the distinction.
 func (v osvVulnerability) severityLabel(maxScore string) string {
 	score := maxScore
 	if score == "" {
@@ -225,24 +233,7 @@ func (v osvVulnerability) severityLabel(maxScore string) string {
 		}
 	}
 
-	f, err := strconv.ParseFloat(score, 64)
-	if err != nil {
-		return "unknown"
-	}
-
-	// CVSS v3 qualitative bands.
-	switch {
-	case f >= 9.0:
-		return "critical"
-	case f >= 7.0:
-		return "high"
-	case f >= 4.0:
-		return "medium"
-	case f > 0:
-		return "low"
-	default:
-		return "unknown"
-	}
+	return schema.NormalizeCVSSSeverity(score)
 }
 
 // fixedVersion returns the ecosystem version that resolves the advisory.
