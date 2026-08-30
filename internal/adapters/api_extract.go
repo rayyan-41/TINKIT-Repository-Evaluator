@@ -86,6 +86,15 @@ var (
 	// `findAll()`, `async findOne(@Param() id: string) {}`, etc. but not
 	// decorator lines like `@Get()` (which start with `@`).
 	nestTSMethodRe = regexp.MustCompile(`^\s*(?:async\s+)?(\w+)\s*\(`)
+	// Python function declarations. Anchored on the optional async keyword,
+	// then def, then the function name before the opening paren. Handles
+	// module-level functions and indented class methods alike. Captures
+	// only the name — the paren is not included.
+	pythonFuncRe = regexp.MustCompile(`^\s*(?:async\s+)?def\s+(\w+)\s*\(`)
+	// Go function declarations, for future route extractors that claim
+	// .go files. The pattern anchors on func, then captures the name
+	// before the opening paren.
+	goFuncRe = regexp.MustCompile(`^\s*func\s+(\w+)\s*\(`)
 )
 
 // routeExtractorsFor returns the Kind of every api extractor that claims the
@@ -178,10 +187,16 @@ func extractEndpointsFromFile(repoPath, path string) ([]schema.Endpoint, error) 
 		line := scanner.Text()
 
 		if m := fastapiRouteRe.FindStringSubmatch(line); appliesTo(kinds, "fastapi") && m != nil {
+			// Emit with a placeholder handler. The Python function
+			// declaration that follows the decorator back-fills the real
+			// name — the same trick Spring and NestJS already use. Before
+			// this, currentHandler held the *previous* function (or empty
+			// for the first endpoint in a file), which was one endpoint
+			// late and produced empty or "def" as the handler name.
 			endpoints = append(endpoints, schema.Endpoint{
 				Method:  strings.ToUpper(m[1]),
 				Path:    m[2],
-				Handler: relPath + "::" + currentHandler,
+				Handler: relPath,
 				File:    relPath,
 			})
 		}
@@ -190,7 +205,7 @@ func extractEndpointsFromFile(repoPath, path string) ([]schema.Endpoint, error) 
 			endpoints = append(endpoints, schema.Endpoint{
 				Method:  strings.ToUpper(m[2]),
 				Path:    m[1],
-				Handler: relPath + "::" + currentHandler,
+				Handler: relPath,
 				File:    relPath,
 			})
 		}
@@ -324,20 +339,41 @@ func extractEndpointsFromFile(repoPath, path string) ([]schema.Endpoint, error) 
 			})
 		}
 
-		if strings.HasPrefix(line, "def ") || strings.HasPrefix(line, "async def ") {
-			parts := strings.SplitN(line, " ", 3)
-			if len(parts) >= 2 {
-				name := strings.TrimSuffix(parts[1], "(")
-				name = strings.TrimSuffix(name, ":")
-				currentHandler = name
+		// Python function declarations (def / async def). The name is anchored
+		// on the declaration keyword and the opening paren via regex, so
+		// indented class methods (async def login(self):) and module-level
+		// functions are both handled. The endpoint was emitted when the
+		// decorator was encountered; walk backwards to back-fill the handler
+		// name — the same trick Spring and NestJS use for their method
+		// declarations that follow their decorators (§4, fault 2 in the E1
+		// brief). Before this fix, the old space-split parser extracted
+		// "def" for async def lines and "name(request):" for regular def
+		// lines — neither produced a handler name (§4, fault 1).
+		if m := pythonFuncRe.FindStringSubmatch(line); m != nil {
+			currentHandler = m[1]
+			for i := len(endpoints) - 1; i >= 0; i-- {
+				if endpoints[i].File != relPath || strings.Contains(endpoints[i].Handler, "::") {
+					break
+				}
+				endpoints[i].Handler = relPath + "::" + m[1]
 			}
 		}
 
-		if strings.HasPrefix(line, "func ") {
-			parts := strings.SplitN(line, " ", 3)
-			if len(parts) >= 2 {
-				name := strings.TrimSuffix(parts[1], "(")
-				currentHandler = name
+		// Go function declarations. The same space-splitting fault as the old
+		// Python parser: `func myHandler(w http.ResponseWriter, ...)` splits
+		// into ["func", "myHandler(w", ...] and TrimSuffix("myHandler(w", "(")
+		// yields "myHandler(w" — never the right name. A regex anchored on
+		// the declaration is the correct approach. This code path is
+		// currently unreachable because no detector rule routes .go files to
+		// a route extractor; the fix is here to prevent the bug from being
+		// inherited when one is wired up.
+		if m := goFuncRe.FindStringSubmatch(line); m != nil {
+			currentHandler = m[1]
+			for i := len(endpoints) - 1; i >= 0; i-- {
+				if endpoints[i].File != relPath || strings.Contains(endpoints[i].Handler, "::") {
+					break
+				}
+				endpoints[i].Handler = relPath + "::" + m[1]
 			}
 		}
 	}
