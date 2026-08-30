@@ -199,7 +199,6 @@ func TestCountTables_DeduplicatesAcrossSources(t *testing.T) {
 	})
 }
 
-
 // The four statuses are unchanged by coverage: a compose-only repo still
 // reports succeeded_empty, now with populated inputs_skipped.
 func TestBuildManifest_ComposeOnlyStatusUnchanged(t *testing.T) {
@@ -431,5 +430,35 @@ func TestBuildManifest_EmptyRunValidSummary(t *testing.T) {
 	}
 	if _, ok := m["summary"]; !ok {
 		t.Error("summary key must be present in serialised manifest")
+	}
+}
+
+// TruffleHog does not grade secrets, so a secret finding arrives with an
+// empty Severity. Bucketing it under the empty string put a findings_by_severity
+// key of "" in the manifest -- output a consumer has to special-case before it
+// can read the block at all.
+func TestSummarySeverityBucketsUnknown(t *testing.T) {
+	check := &schema.TinkitCheck{}
+	results := map[string]*adapters.CategoryResult{
+		"secrets": {
+			Category: "secrets",
+			Status:   schema.StatusSucceeded,
+			Findings: []schema.Finding{{RuleID: "AWS"}},
+		},
+		"security": {
+			Category: "security",
+			Status:   schema.StatusSucceeded,
+			Findings: []schema.Finding{{RuleID: "x", Severity: "high"}},
+		},
+	}
+	summary := buildSummary(check, results, map[string]schema.CategoryInfo{})
+	if _, bad := summary.BySeverity[""]; bad {
+		t.Errorf("findings_by_severity must not carry an empty key, got %v", summary.BySeverity)
+	}
+	if summary.BySeverity["unknown"] != 1 {
+		t.Errorf("ungraded finding should bucket as unknown, got %v", summary.BySeverity)
+	}
+	if summary.TotalFindings != 2 {
+		t.Errorf("total_findings = %d, want 2", summary.TotalFindings)
 	}
 }

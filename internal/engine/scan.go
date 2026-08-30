@@ -292,22 +292,35 @@ func buildSummary(check *schema.TinkitCheck, results map[string]*adapters.Catego
 	}
 	sort.Slice(langs, func(i, j int) bool { return langs[i].Name < langs[j].Name })
 
+	// A finding whose tool states no severity buckets as "unknown", not as
+	// the empty string. TruffleHog does not grade secrets, so the first
+	// version of this emitted a findings_by_severity key of "" -- output a
+	// consumer has to special-case to read at all. "unknown" is the
+	// spelling the rest of the codebase already uses; see semgrepSeverity
+	// in internal/adapters/semgrep.go, which maps the empty case the same
+	// way and explains why the bands exist.
 	bySeverity := make(map[string]int)
+	bucket := func(sev string) {
+		if sev == "" {
+			sev = "unknown"
+		}
+		bySeverity[sev]++
+	}
 
 	for cat, result := range results {
 		switch cat {
 		case "security", "secrets":
 			for _, f := range result.Findings {
-				bySeverity[f.Severity]++
+				bucket(f.Severity)
 			}
 		case "platforms":
 			for _, f := range result.IaCFindings {
-				bySeverity[f.Severity]++
+				bucket(f.Severity)
 			}
 		case "dependencies":
 			for _, pkg := range result.Packages {
 				for _, v := range pkg.Vulnerabilities {
-					bySeverity[v.Severity]++
+					bucket(v.Severity)
 				}
 			}
 		}

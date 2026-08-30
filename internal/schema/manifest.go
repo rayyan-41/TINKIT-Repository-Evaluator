@@ -14,16 +14,16 @@ type TinkitManifest struct {
 // (§1). The block is additive and omitempty so it does not bump
 // tinkit_schema_version.
 type Summary struct {
-	TotalFiles   int              `json:"total_files"`
-	TotalLOC     int              `json:"total_loc"`
-	Languages    []LanguageSummary `json:"languages"`
-	Organization string           `json:"code_organization"`
-	BySeverity   map[string]int   `json:"findings_by_severity"`
-	TotalFindings int             `json:"total_findings"`
-	TotalPackages int             `json:"total_packages,omitempty"`
-	TotalEndpoints int            `json:"total_endpoints,omitempty"`
-	TotalTables  int              `json:"total_tables,omitempty"`
-	TotalCommits int              `json:"total_commits_captured,omitempty"`
+	TotalFiles     int               `json:"total_files"`
+	TotalLOC       int               `json:"total_loc"`
+	Languages      []LanguageSummary `json:"languages"`
+	Organization   string            `json:"code_organization"`
+	BySeverity     map[string]int    `json:"findings_by_severity"`
+	TotalFindings  int               `json:"total_findings"`
+	TotalPackages  int               `json:"total_packages,omitempty"`
+	TotalEndpoints int               `json:"total_endpoints,omitempty"`
+	TotalTables    int               `json:"total_tables,omitempty"`
+	TotalCommits   int               `json:"total_commits_captured,omitempty"`
 }
 
 // LanguageSummary is the subset of Language the summary needs — name, file
