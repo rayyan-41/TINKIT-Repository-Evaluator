@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -54,68 +53,54 @@ func (a *ORMIntrospectAdapter) Run(ctx context.Context, repoPath string, opts Ru
 }
 
 func extractDBSchemas(repoPath string, excluder *pathfilter.Excluder) ([]schema.TableSchema, error) {
+	// Build the set of extensions the db category claims, so the shared
+	// walk can collect these files alongside the api category's in one pass.
+	dbExts := make(map[string]bool)
+	for _, ext := range CategoryExtensions("db") {
+		dbExts[ext] = true
+	}
+
+	files, err := walkRepo(repoPath, excluder, dbExts)
+	if err != nil {
+		return nil, err
+	}
+
 	var schemas []schema.TableSchema
-
-	err := filepath.Walk(repoPath, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return nil
+	for _, f := range files {
+		parsers := DBParsersForExt(f.Ext)
+		if len(parsers) == 0 {
+			continue
 		}
 
-		rel, relErr := filepath.Rel(repoPath, path)
-		if relErr != nil {
-			return nil
-		}
-		rel = filepath.ToSlash(rel)
-
-		if info.IsDir() {
-			// Skipping is decided on the directory entry itself. The previous
-			// code tested the *parent* of every file and returned SkipDir from
-			// a file callback, which skips the remainder of the containing
-			// directory -- so whether a directory was pruned depended on which
-			// file in it was visited first.
-			if rel != "." && (pathfilter.SkipDir(path) || excluder.Matches(rel)) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-
-		if excluder.Matches(rel) {
-			return nil
-		}
-
-		ext := filepath.Ext(path)
-		if ext != ".py" && ext != ".js" && ext != ".ts" && ext != ".java" && ext != ".rb" && ext != ".sql" {
-			return nil
-		}
-
+		// Both the extension gate and the parser choice come from the single
+		// registry in extractors.go, so there is no switch here to drift out of
+		// step with it. The switch this replaced keyed on the first of the
+		// extension's kinds and let every kind it did not name fall through to
+		// the Python parser, which was correct only because the two rules
+		// sharing .py happen to share a parser -- the next db extractor added
+		// would have been misrouted with nothing reporting it.
 		var tables []schema.Table
-		switch ext {
-		case ".java":
-			tables, err = extractJPATables(path)
-		case ".sql":
-			// A repo can define its schema in raw DDL with no ORM anywhere --
-			// raw JDBC, database/sql, migration-driven projects. See
-			// sql_ddl.go for why that is a second path to the same
-			// schema.Table output, not a fallback bolted onto this one.
-			tables, err = extractSQLDDLTables(path)
-		default:
-			tables, err = extractTablesFromFile(path)
+		for _, parse := range parsers {
+			parsed, perr := parse(f.AbsPath)
+			if perr != nil {
+				continue
+			}
+			tables = append(tables, parsed...)
 		}
-		if err != nil || len(tables) == 0 {
-			return nil
+		if len(tables) == 0 {
+			continue
 		}
 
 		schemas = append(schemas, schema.TableSchema{
 			// Forward slashes regardless of host, per section 2.1. This
 			// reported "auth\models.py" on Windows and "auth/models.py"
 			// elsewhere, so the same repo produced two different outputs.
-			Source: rel,
+			Source: f.RelPath,
 			Tables: tables,
 		})
-		return nil
-	})
+	}
 
-	return schemas, err
+	return schemas, nil
 }
 
 var (

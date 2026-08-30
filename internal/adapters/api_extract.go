@@ -73,26 +73,38 @@ var (
 	// generic and dotted, e.g. `public List<User> findByEmail(`.
 	javaMethodRe = regexp.MustCompile(`^\s*(?:public|protected|private)\s+(?:static\s+|final\s+)*[\w<>\[\],.\s]+?\s+(\w+)\s*\(`)
 	railsRouteRe = regexp.MustCompile(`^\s+(get|post|put|delete|patch)\s+["']([^"']+)["']`)
+	// NestJS method-level decorators: @Get(), @Post(':id'), @All(), etc.
+	// Bare decorators like @Get() (no argument) have no path group — they
+	// serve the controller's base path only. `:id` path parameters pass
+	// through as-is, matching how Spring handles `/{id}`.
+	nestMethodRe = regexp.MustCompile(`^\s*@(Get|Post|Put|Delete|Patch|Options|Head|All)\((?:["']([^"']*)["'])?\)`)
+	// NestJS class-level @Controller('base') sets the prefix for every
+	// method inside the class.
+	nestControllerRe = regexp.MustCompile(`^\s*@Controller\((?:["']([^"']*)["'])?\)`)
+	// TypeScript method declarations for NestJS back-fill. The pattern
+	// requires a plain identifier followed by `(`, so it matches
+	// `findAll()`, `async findOne(@Param() id: string) {}`, etc. but not
+	// decorator lines like `@Get()` (which start with `@`).
+	nestTSMethodRe = regexp.MustCompile(`^\s*(?:async\s+)?(\w+)\s*\(`)
+	// Python function declarations. Anchored on the optional async keyword,
+	// then def, then the function name before the opening paren. Handles
+	// module-level functions and indented class methods alike. Captures
+	// only the name — the paren is not included.
+	pythonFuncRe = regexp.MustCompile(`^\s*(?:async\s+)?def\s+(\w+)\s*\(`)
+	// Go function declarations, for future route extractors that claim
+	// .go files. The pattern anchors on func, then captures the name
+	// before the opening paren.
+	goFuncRe = regexp.MustCompile(`^\s*func\s+(\w+)\s*\(`)
 )
 
-// routeExtractorsFor returns the patterns that apply to a given source file.
-//
-// Every pattern used to be run against every file. A Python decorator like
-// @app.post("/auth/login") matches both the FastAPI and the Express pattern,
-// so each such route was counted twice -- inflating total_endpoints and
-// duplicating entries inside the shards.
+// routeExtractorsFor returns the Kind of every api extractor that claims the
+// given extension, sorted so the answer does not depend on registry order. A
+// Python decorator like @app.post("/auth/login") matches both the FastAPI and
+// the Express pattern, so running every regex against every file counted each
+// such route twice -- this gate, derived from the single registry, prevents
+// that without hardcoding the mapping in two places.
 func routeExtractorsFor(ext string) []string {
-	switch ext {
-	case ".py":
-		return []string{"fastapi", "flask", "django"}
-	case ".js", ".ts":
-		return []string{"express"}
-	case ".java":
-		return []string{"spring"}
-	case ".rb":
-		return []string{"rails"}
-	}
-	return nil
+	return ExtractorsForExt(ext, "api")
 }
 
 func appliesTo(kinds []string, kind string) bool {
@@ -105,44 +117,31 @@ func appliesTo(kinds []string, kind string) bool {
 }
 
 func extractEndpoints(repoPath string, excluder *pathfilter.Excluder) ([]schema.Endpoint, error) {
+	// Build the set of extensions the api category claims, so the shared
+	// walk can collect these files alongside the db category's in one pass.
+	apiExts := make(map[string]bool)
+	for _, ext := range CategoryExtensions("api") {
+		apiExts[ext] = true
+	}
+
+	files, err := walkRepo(repoPath, excluder, apiExts)
+	if err != nil {
+		return nil, err
+	}
+
 	var endpoints []schema.Endpoint
-
-	err := filepath.Walk(repoPath, func(path string, info os.FileInfo, err error) error {
+	for _, f := range files {
+		if len(routeExtractorsFor(f.Ext)) == 0 {
+			continue
+		}
+		eps, err := extractEndpointsFromFile(repoPath, f.AbsPath)
 		if err != nil {
-			return nil
-		}
-
-		rel, relErr := filepath.Rel(repoPath, path)
-		if relErr != nil {
-			return nil
-		}
-		rel = filepath.ToSlash(rel)
-
-		if info.IsDir() {
-			if rel != "." && (pathfilter.SkipDir(path) || excluder.Matches(rel)) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if excluder.Matches(rel) {
-			return nil
-		}
-
-		ext := filepath.Ext(path)
-		if ext != ".py" && ext != ".js" && ext != ".ts" && ext != ".java" && ext != ".rb" {
-			return nil
-		}
-
-		eps, err := extractEndpointsFromFile(repoPath, path)
-		if err != nil {
-			return nil
+			continue
 		}
 		endpoints = append(endpoints, eps...)
+	}
 
-		return nil
-	})
-
-	return endpoints, err
+	return endpoints, nil
 }
 
 func extractEndpointsFromFile(repoPath, path string) ([]schema.Endpoint, error) {
@@ -175,6 +174,12 @@ func extractEndpointsFromFile(repoPath, path string) ([]schema.Endpoint, error) 
 	var pendingRequestMapping string
 	havePendingRequestMapping := false
 
+	// NestJS splits a route across a class-level @Controller("base") and a
+	// method-level @Get("path"). The @Controller decorator precedes the
+	// class keyword, so its path is held in nestBase until the class
+	// declaration consumes it.
+	var nestBase string
+
 	scanner := bufio.NewScanner(f)
 	lineNum := 0
 	for scanner.Scan() {
@@ -182,10 +187,16 @@ func extractEndpointsFromFile(repoPath, path string) ([]schema.Endpoint, error) 
 		line := scanner.Text()
 
 		if m := fastapiRouteRe.FindStringSubmatch(line); appliesTo(kinds, "fastapi") && m != nil {
+			// Emit with a placeholder handler. The Python function
+			// declaration that follows the decorator back-fills the real
+			// name — the same trick Spring and NestJS already use. Before
+			// this, currentHandler held the *previous* function (or empty
+			// for the first endpoint in a file), which was one endpoint
+			// late and produced empty or "def" as the handler name.
 			endpoints = append(endpoints, schema.Endpoint{
 				Method:  strings.ToUpper(m[1]),
 				Path:    m[2],
-				Handler: relPath + "::" + currentHandler,
+				Handler: relPath,
 				File:    relPath,
 			})
 		}
@@ -194,7 +205,7 @@ func extractEndpointsFromFile(repoPath, path string) ([]schema.Endpoint, error) 
 			endpoints = append(endpoints, schema.Endpoint{
 				Method:  strings.ToUpper(m[2]),
 				Path:    m[1],
-				Handler: relPath + "::" + currentHandler,
+				Handler: relPath,
 				File:    relPath,
 			})
 		}
@@ -206,6 +217,16 @@ func extractEndpointsFromFile(repoPath, path string) ([]schema.Endpoint, error) 
 				Handler: relPath + "::" + currentHandler,
 				File:    relPath,
 			})
+		}
+
+		// In NestJS, the @Controller decorator precedes the class keyword,
+		// so its path is captured first and consumed by the class
+		// declaration that follows — the opposite order from Spring, where
+		// @RequestMapping comes after the class line.
+		if appliesTo(kinds, "nest") {
+			if m := nestControllerRe.FindStringSubmatch(line); m != nil {
+				nestBase = m[1]
+			}
 		}
 
 		if appliesTo(kinds, "spring") {
@@ -256,6 +277,51 @@ func extractEndpointsFromFile(repoPath, path string) ([]schema.Endpoint, error) 
 			}
 		}
 
+		// NestJS method decorators (@Get, @Post, etc.) precede the method
+		// declaration. The endpoint is emitted immediately with a temporary
+		// handler, then the method declaration below back-fills the real
+		// name — the same trick Spring uses.
+		if appliesTo(kinds, "nest") {
+			if m := nestMethodRe.FindStringSubmatch(line); m != nil {
+				// @All has no single HTTP verb; emit ANY, the same
+				// convention springMappingRe uses for a bare
+				// @RequestMapping and djangoUrlRe uses for path(...).
+				method := strings.ToUpper(m[1])
+				if m[1] == "All" {
+					method = "ANY"
+				}
+				// NestJS routes always serve from root. The
+				// @Controller base path and the @Get method path are
+				// joined, then prefixed with "/" if not already
+				// present, because @Controller('users') names a
+				// relative prefix but the wire path is /users.
+				joined := springPath(nestBase, m[2])
+				if !strings.HasPrefix(joined, "/") {
+					joined = "/" + joined
+				}
+				endpoints = append(endpoints, schema.Endpoint{
+					Method:  method,
+					Path:    joined,
+					Handler: relPath,
+					File:    relPath,
+				})
+			}
+		}
+
+		// NestJS: TypeScript method declarations look like
+		// `findAll() {}` or `findOne(@Param() id: string) {}`.
+		// The closing paren is followed by a colon or brace.
+		if appliesTo(kinds, "nest") {
+			if m := nestTSMethodRe.FindStringSubmatch(line); m != nil {
+				for i := len(endpoints) - 1; i >= 0; i-- {
+					if endpoints[i].File != relPath || strings.Contains(endpoints[i].Handler, "::") {
+						break
+					}
+					endpoints[i].Handler = relPath + "::" + m[1]
+				}
+			}
+		}
+
 		if m := railsRouteRe.FindStringSubmatch(line); appliesTo(kinds, "rails") && m != nil {
 			endpoints = append(endpoints, schema.Endpoint{
 				Method:  strings.ToUpper(m[1]),
@@ -273,20 +339,41 @@ func extractEndpointsFromFile(repoPath, path string) ([]schema.Endpoint, error) 
 			})
 		}
 
-		if strings.HasPrefix(line, "def ") || strings.HasPrefix(line, "async def ") {
-			parts := strings.SplitN(line, " ", 3)
-			if len(parts) >= 2 {
-				name := strings.TrimSuffix(parts[1], "(")
-				name = strings.TrimSuffix(name, ":")
-				currentHandler = name
+		// Python function declarations (def / async def). The name is anchored
+		// on the declaration keyword and the opening paren via regex, so
+		// indented class methods (async def login(self):) and module-level
+		// functions are both handled. The endpoint was emitted when the
+		// decorator was encountered; walk backwards to back-fill the handler
+		// name — the same trick Spring and NestJS use for their method
+		// declarations that follow their decorators (§4, fault 2 in the E1
+		// brief). Before this fix, the old space-split parser extracted
+		// "def" for async def lines and "name(request):" for regular def
+		// lines — neither produced a handler name (§4, fault 1).
+		if m := pythonFuncRe.FindStringSubmatch(line); m != nil {
+			currentHandler = m[1]
+			for i := len(endpoints) - 1; i >= 0; i-- {
+				if endpoints[i].File != relPath || strings.Contains(endpoints[i].Handler, "::") {
+					break
+				}
+				endpoints[i].Handler = relPath + "::" + m[1]
 			}
 		}
 
-		if strings.HasPrefix(line, "func ") {
-			parts := strings.SplitN(line, " ", 3)
-			if len(parts) >= 2 {
-				name := strings.TrimSuffix(parts[1], "(")
-				currentHandler = name
+		// Go function declarations. The same space-splitting fault as the old
+		// Python parser: `func myHandler(w http.ResponseWriter, ...)` splits
+		// into ["func", "myHandler(w", ...] and TrimSuffix("myHandler(w", "(")
+		// yields "myHandler(w" — never the right name. A regex anchored on
+		// the declaration is the correct approach. This code path is
+		// currently unreachable because no detector rule routes .go files to
+		// a route extractor; the fix is here to prevent the bug from being
+		// inherited when one is wired up.
+		if m := goFuncRe.FindStringSubmatch(line); m != nil {
+			currentHandler = m[1]
+			for i := len(endpoints) - 1; i >= 0; i-- {
+				if endpoints[i].File != relPath || strings.Contains(endpoints[i].Handler, "::") {
+					break
+				}
+				endpoints[i].Handler = relPath + "::" + m[1]
 			}
 		}
 	}

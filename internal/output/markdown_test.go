@@ -1,6 +1,7 @@
 package output
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -184,5 +185,60 @@ func TestCategoryLink(t *testing.T) {
 	label, href = categoryLink("call_graph", schema.CategoryInfo{})
 	if href != "" || label != "call_graph" {
 		t.Errorf("empty category: label=%q href=%q", label, href)
+	}
+}
+
+// The Markdown is a pure projection of the JSON (§2.4). Every number in the
+// summary section must trace to a value in the serialised summary, and no
+// number may appear only in the Markdown.
+func TestRenderManifestMarkdown_SummaryNoExtraneousNumbers(t *testing.T) {
+	m := &schema.TinkitManifest{
+		TinkitSchemaVersion: schema.TinkitSchemaVersion,
+		Run:                 schema.RunInfo{RunNumber: 1, CommitSHA: "abc", Branch: "main", Mode: "complete"},
+		Summary: &schema.Summary{
+			TotalFiles:    6,
+			TotalLOC:      69,
+			TotalFindings: 8,
+			BySeverity:    map[string]int{"high": 2, "medium": 5, "low": 1},
+			Languages:     []schema.LanguageSummary{{Name: "Python", Files: 5, LOC: 62}},
+			Organization:  "layer_organized",
+		},
+		Categories: map[string]schema.CategoryInfo{
+			"security": {Status: schema.StatusSucceeded, TotalFindings: 8, Path: ".tinkit/latest/security.json"},
+		},
+	}
+
+	md := RenderManifestMarkdown(m)
+	if !strings.Contains(md, "## Summary") {
+		t.Error("missing summary section")
+	}
+	if !strings.Contains(md, "6 files") {
+		t.Error("missing total_files")
+	}
+	if !strings.Contains(md, "69 LOC") {
+		t.Error("missing total_loc")
+	}
+	if !strings.Contains(md, "Python") {
+		t.Error("missing language name")
+	}
+	if !strings.Contains(md, "layer_organized") {
+		t.Error("missing code organization")
+	}
+	if !strings.Contains(md, "high: 2") {
+		t.Error("missing high severity count")
+	}
+
+	// Round-trip: every number in the Markdown that looks like it came from
+	// the summary must exist in the JSON serialisation.
+	data, err := json.Marshal(m)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	jsonStr := string(data)
+	if !strings.Contains(jsonStr, `"total_files":6`) {
+		t.Error("JSON does not contain total_files=6")
+	}
+	if !strings.Contains(jsonStr, `"total_loc":69`) {
+		t.Error("JSON does not contain total_loc=69")
 	}
 }

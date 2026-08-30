@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/rayyan-41/Tinkit/internal/adapters"
 	"github.com/rayyan-41/Tinkit/internal/config"
 	"github.com/rayyan-41/Tinkit/internal/engine/detector"
 	"github.com/rayyan-41/Tinkit/internal/engine/detector/rules"
@@ -571,20 +572,11 @@ func buildApplicability(detResults map[string]detector.DetectionResult, stats sc
 }
 
 func isORM(name string) bool {
-	orms := map[string]bool{
-		"SQLAlchemy": true, "Prisma": true, "Django ORM": true,
-		"TypeORM": true, "Hibernate": true, "ActiveRecord": true,
-	}
-	return orms[name]
+	return adapters.IsORMRule(name)
 }
 
 func isWebFramework(name string) bool {
-	frameworks := map[string]bool{
-		"FastAPI": true, "Django": true, "Flask": true,
-		"Express": true, "NestJS": true, "Spring Boot": true,
-		"Ruby on Rails": true,
-	}
-	return frameworks[name]
+	return adapters.IsWebFrameworkRule(name)
 }
 
 func computeEstimate(stats schema.RepoStats) schema.Estimate {

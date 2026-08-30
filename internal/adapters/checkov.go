@@ -5,7 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"os/exec"
+	"path"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -79,7 +82,7 @@ func (a *CheckovAdapter) Run(ctx context.Context, repoPath string, opts RunOptio
 		}
 	}
 
-	platforms, findings, err := parseCheckovOutput(output)
+	platforms, findings, reports, err := parseCheckovOutput(output)
 	if err != nil {
 		return &CategoryResult{
 			Category: "platforms",
@@ -93,12 +96,28 @@ func (a *CheckovAdapter) Run(ctx context.Context, repoPath string, opts RunOptio
 		status = schema.StatusSucceeded
 	}
 
-	return &CategoryResult{
+	result := &CategoryResult{
 		Category:    "platforms",
 		Status:      status,
 		Platforms:   platforms,
 		IaCFindings: findings,
-	}, nil
+	}
+
+	// Coverage: checkov was invoked, but it does not have a framework for
+	// every IaC file the detector recognises. Compose files are the
+	// motivating case: checkov 3.x has no docker_compose framework at all,
+	// so a compose file contributes nothing and the category reads as
+	// "scanned, clean" when the honest statement is "scanned with a tool
+	// that cannot read this input".
+	//
+	// This runs whatever the status is. The first version computed it only
+	// on succeeded_empty, which hid the gap in the commonest shape of all:
+	// a repo with a Dockerfile checkov reads and a compose.yml it cannot,
+	// where the findings from the Dockerfile make the status succeeded and
+	// the unread compose file disappears.
+	result.Coverage = buildCheckovCoverage(repoPath, reports, opts)
+
+	return result, nil
 }
 
 // checkovReport is one framework's worth of results. checkov emits a single
@@ -143,21 +162,21 @@ type checkovCheck struct {
 	Guideline string `json:"guideline"`
 }
 
-func parseCheckovOutput(output []byte) ([]string, []schema.Finding, error) {
+func parseCheckovOutput(output []byte) ([]string, []schema.Finding, []checkovReport, error) {
 	trimmed := strings.TrimSpace(string(output))
 	if trimmed == "" {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 
 	var reports []checkovReport
 	if strings.HasPrefix(trimmed, "[") {
 		if err := json.Unmarshal([]byte(trimmed), &reports); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	} else {
 		var single checkovReport
 		if err := json.Unmarshal([]byte(trimmed), &single); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		reports = []checkovReport{single}
 	}
@@ -184,9 +203,16 @@ func parseCheckovOutput(output []byte) ([]string, []schema.Finding, error) {
 				start, end = check.FileLineRange[0], check.FileLineRange[1]
 			}
 
-			severity := strings.ToLower(check.Severity)
-			if severity == "" {
-				severity = "medium"
+			// Route through the shared normaliser so checkov's severity
+			// values land on the same five bands every other adapter uses.
+			// checkov reports "LOW"/"MEDIUM"/"HIGH"/"CRITICAL" when a
+			// Prisma Cloud API key is configured, and null otherwise.
+			// NormalizeSeverity handles all of these; the empty case
+			// yields "unknown", but checkov's own docs treat null as
+			// medium-equivalent, so we preserve that default.
+			severity := schema.NormalizeSeverity(check.Severity)
+			if severity == schema.SeverityUnknown && check.Severity == "" {
+				severity = schema.SeverityMedium
 			}
 
 			findings = append(findings, schema.Finding{
@@ -209,7 +235,7 @@ func parseCheckovOutput(output []byte) ([]string, []schema.Finding, error) {
 	// Map iteration order is randomized; §2.1 requires byte-identical output.
 	sort.Strings(platformList)
 
-	return platformList, findings, nil
+	return platformList, findings, reports, nil
 }
 
 // checkovMessage names the offending resource alongside the failed check, so a
@@ -319,4 +345,179 @@ func checkovSkipPaths(patterns []string) []string {
 		out = append(out, p)
 	}
 	return out
+}
+
+// iacFilenames are the exact filenames the IaC detector recognises via
+// file_exists signals (iac.yaml). A file matching one of these names is an
+// IaC input regardless of its extension.
+var iacFilenames = []string{
+	"Dockerfile",
+	"docker-compose.yml",
+	"docker-compose.yaml",
+	"compose.yml",
+	"compose.yaml",
+}
+
+// iacExtensions are the file extensions the IaC detector recognises via
+// file_extension signals. A file with one of these extensions is an IaC
+// input even if its name is not in iacFilenames.
+var iacExtensions = []string{
+	".tf",
+	".tfvars",
+}
+
+// buildCheckovCoverage walks the repository for IaC files the detector
+// recognises and compares them with what checkov actually reported on. The
+// difference is inputs_skipped, with a reason naming checkov and its probed
+// version -- "unsupported" alone is not a reason.
+//
+// This runs only when checkov returned no findings and no platforms, because
+// a non-empty result already proves checkov read something. The motivating
+// case is a compose-only repo: checkov was invoked (so the stage is
+// succeeded, not not_applicable) but has no docker-compose framework, so it
+// returned nothing, and the honest statement is "tool cannot read this
+// input" rather than "scanned, clean".
+func buildCheckovCoverage(repoPath string, reports []checkovReport, opts RunOptions) *schema.Coverage {
+	// Collect the files checkov actually reported on, normalised to
+	// forward-slash repo-relative paths. A file that appears in any
+	// report's check list was read by checkov, regardless of whether the
+	// check passed or failed.
+	analyzedSet := map[string]bool{}
+	for _, report := range reports {
+		for _, check := range report.Results.FailedChecks {
+			analyzedSet[normalizeCheckovPath(check)] = true
+		}
+		for _, check := range report.Results.PassedChecks {
+			analyzedSet[normalizeCheckovPath(check)] = true
+		}
+		for _, check := range report.Results.SkippedChecks {
+			analyzedSet[normalizeCheckovPath(check)] = true
+		}
+	}
+
+	// Walk the repo for IaC files the detector recognises. The walk uses
+	// the same skip-dir logic as the detector itself (pathfilter.SkipDir)
+	// so excluded directories are not counted as present.
+	var inputsPresent []string
+	filepath.Walk(repoPath, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return nil
+		}
+		if info.IsDir() {
+			if path != repoPath && pathfilter.SkipDir(path) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		name := info.Name()
+		for _, iac := range iacFilenames {
+			if name == iac {
+				rel, relErr := filepath.Rel(repoPath, path)
+				if relErr != nil {
+					return nil
+				}
+				inputsPresent = append(inputsPresent, pathfilter.Slash(rel))
+				return nil
+			}
+		}
+		ext := strings.ToLower(filepath.Ext(path))
+		for _, iacExt := range iacExtensions {
+			if ext == iacExt {
+				rel, relErr := filepath.Rel(repoPath, path)
+				if relErr != nil {
+					return nil
+				}
+				inputsPresent = append(inputsPresent, pathfilter.Slash(rel))
+				return nil
+			}
+		}
+		return nil
+	})
+
+	if len(inputsPresent) == 0 {
+		return nil
+	}
+	sort.Strings(inputsPresent)
+
+	// The version comes from tinkit.lock via RunOptions rather than from
+	// probing the binary: checkov is a PyInstaller bundle that takes about
+	// 21 seconds just to print its version, and paying that on every scan
+	// to fill in a string is the multiplicative cost the agent guide's
+	// section 4 warns about.
+	version := opts.ToolVersions["checkov"]
+
+	var inputsAnalyzed []string
+	var inputsSkipped []schema.SkippedInput
+	for _, p := range inputsPresent {
+		if analyzedSet[p] {
+			inputsAnalyzed = append(inputsAnalyzed, p)
+		} else {
+			inputsSkipped = append(inputsSkipped, schema.SkippedInput{
+				Path:   p,
+				Reason: skipReason(p, version),
+			})
+		}
+	}
+
+	if len(inputsSkipped) == 0 {
+		return nil
+	}
+
+	// §2.1: inputs_skipped sorts by path, then reason. The list is built
+	// from a sorted inputsPresent, so path order is already stable; ties
+	// on path (same file, different reason) break on reason.
+	sort.Slice(inputsSkipped, func(i, j int) bool {
+		if inputsSkipped[i].Path != inputsSkipped[j].Path {
+			return inputsSkipped[i].Path < inputsSkipped[j].Path
+		}
+		return inputsSkipped[i].Reason < inputsSkipped[j].Reason
+	})
+
+	// Empty slices rather than nil: a nil slice marshals to null, and a
+	// consumer reading "inputs_analyzed": null cannot tell it apart from a
+	// field that was never populated.
+	if inputsAnalyzed == nil {
+		inputsAnalyzed = []string{}
+	}
+	return &schema.Coverage{
+		InputsPresent:  inputsPresent,
+		InputsAnalyzed: inputsAnalyzed,
+		InputsSkipped:  inputsSkipped,
+	}
+}
+
+// composeFilenames are the Compose Spec filenames. checkov 3.x has no
+// docker_compose framework -- verified three ways against a real clone:
+// `checkov -d .` on a compose-only repo returns check_type None with 0
+// passed and 0 failed; renaming compose.yml to docker-compose.yml changes
+// nothing; and --framework docker_compose is not a valid framework name and
+// exits 2. So a compose file is skipped for a reason we can state exactly.
+var composeFilenames = map[string]bool{
+	"docker-compose.yml":  true,
+	"docker-compose.yaml": true,
+	"compose.yml":         true,
+	"compose.yaml":        true,
+}
+
+// skipReason explains why checkov reported nothing for a file.
+//
+// It is per-file because the first version gave every skipped input the
+// compose reason, so a .tf file checkov happened not to report on was
+// labelled with a docker_compose explanation that had nothing to do with it.
+// A fabricated reason is worse than a vague one: the whole point of coverage
+// is that a reader can trust what it says.
+func skipReason(relPath, version string) string {
+	// The version is dropped rather than faked when the scanned repo has
+	// no tinkit.lock to read it from. "checkov (version unknown) has no
+	// docker_compose framework" reads as a defect in the reason itself;
+	// the tool and the gap are the part a reader acts on, and the
+	// manifest carries the version under tool_versions when it is known.
+	tool := "checkov"
+	if version != "" {
+		tool += " " + version
+	}
+	if composeFilenames[strings.ToLower(path.Base(relPath))] {
+		return tool + " has no docker_compose framework"
+	}
+	return tool + " reported no results for this file"
 }

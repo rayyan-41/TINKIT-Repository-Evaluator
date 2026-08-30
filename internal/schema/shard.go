@@ -25,6 +25,7 @@ type PlatformsShard struct {
 	Reason              string    `json:"reason,omitempty"`
 	DetectedPlatforms   []string  `json:"detected_platforms"`
 	IaCFindings         []Finding `json:"iac_findings"`
+	Coverage            *Coverage `json:"coverage,omitempty"`
 }
 
 type DatabaseShard struct {
@@ -73,4 +74,26 @@ type GitHistoryShard struct {
 type FileChurnEntry struct {
 	Path    string `json:"path"`
 	Commits int    `json:"commits"`
+}
+
+// CategoryIndex is the generic index for any sharded category. It mirrors
+// APIIndex but carries no grouping metadata -- non-API categories shard by
+// size pagination only, so grouped_by and grouping_confidence are meaningless
+// here. The shape matches APIIndex (tinkit_schema_version, category, total,
+// shards) so a consumer that already reads api/_index.json can read
+// security/_index.json with the same parser.
+type CategoryIndex struct {
+	TinkitSchemaVersion string             `json:"tinkit_schema_version"`
+	Category            string             `json:"category"`
+	TotalRecords        int                `json:"total_records"`
+	Shards              []CategoryShardRef `json:"shards"`
+}
+
+// CategoryShardRef is one shard's entry in a CategoryIndex. It mirrors
+// APIShardRef exactly -- same name/count/path triple -- so the two are
+// interchangeable at the JSON level and a consumer needs one parser.
+type CategoryShardRef struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+	Path  string `json:"path"`
 }

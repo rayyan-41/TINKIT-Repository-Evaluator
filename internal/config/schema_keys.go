@@ -29,7 +29,6 @@ var configKeySpec = &keySpec{
 		"codeql":      {valid: ValidCodeQLKeys},
 		"concurrency": {valid: ValidConcurrencyKeys},
 		"timeouts":    {valid: ValidTimeoutsKeys},
-		"incremental": {valid: ValidIncrementalKeys},
 		"custom_detectors": {
 			element: &keySpec{valid: ValidCustomDetectorKeys},
 		},

@@ -98,16 +98,6 @@ func validateConfig(cfg *TinkitConfig, lines keyLines) error {
 		}
 	}
 
-	if cfg.Incremental.Enabled != "" && !contains(ValidIncrementalValues, cfg.Incremental.Enabled) {
-		return &ConfigError{
-			Kind:        errInvalidValue,
-			Key:         "incremental.enabled",
-			Value:       cfg.Incremental.Enabled,
-			Line:        lines.lineOf("incremental.enabled"),
-			ValidValues: ValidIncrementalValues,
-		}
-	}
-
 	// §12 permits "auto" or an explicit integer here.
 	if cfg.Concurrency.MaxParallelStages != "" && cfg.Concurrency.MaxParallelStages != "auto" {
 		n, err := parsePositiveInt(cfg.Concurrency.MaxParallelStages)
