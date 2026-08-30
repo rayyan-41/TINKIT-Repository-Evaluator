@@ -1,6 +1,10 @@
 package adapters
 
-import "sort"
+import (
+	"sort"
+
+	"github.com/rayyan-41/Tinkit/internal/schema"
+)
 
 // Extractor is one entry in the single registry that both check and scan use
 // to agree on which detector rules have extraction logic behind them. Before
@@ -21,6 +25,16 @@ type Extractor struct {
 	Kind string
 	// Extensions are the file extensions this extractor claims.
 	Extensions []string
+	// ParseTables is the parser a db entry dispatches to. It lives in the
+	// registry rather than in a switch because a switch is a second list:
+	// the first version of this dispatch read kinds[0] and fell through to
+	// the Python parser for anything it did not name, so a db extractor
+	// added without a matching case would have had its files silently
+	// handed to the wrong parser -- the drift this registry exists to
+	// prevent, reintroduced one level down. Nil for api entries, whose
+	// extraction is a set of regex branches inside one line scan rather
+	// than a per-file parser.
+	ParseTables func(path string) ([]schema.Table, error)
 }
 
 // ExtractorRegistry is the complete, authoritative list of detector rules that
@@ -28,20 +42,20 @@ type Extractor struct {
 // exists in the embedded YAML, and every db/api rule in the YAML must have an
 // entry here -- the contract test in internal/engine enforces both directions.
 var ExtractorRegistry = []Extractor{
-	{Rule: "ActiveRecord", Category: "db", Kind: "activerecord", Extensions: []string{".rb"}},
+	{Rule: "ActiveRecord", Category: "db", Kind: "activerecord", Extensions: []string{".rb"}, ParseTables: extractActiveRecordTables},
 	{Rule: "Django", Category: "api", Kind: "django", Extensions: []string{".py"}},
-	{Rule: "Django ORM", Category: "db", Kind: "django_orm", Extensions: []string{".py"}},
+	{Rule: "Django ORM", Category: "db", Kind: "python_orm", Extensions: []string{".py"}, ParseTables: extractTablesFromFile},
 	{Rule: "Express", Category: "api", Kind: "express", Extensions: []string{".js", ".ts"}},
 	{Rule: "FastAPI", Category: "api", Kind: "fastapi", Extensions: []string{".py"}},
 	{Rule: "Flask", Category: "api", Kind: "flask", Extensions: []string{".py"}},
-	{Rule: "Hibernate", Category: "db", Kind: "hibernate", Extensions: []string{".java"}},
+	{Rule: "Hibernate", Category: "db", Kind: "hibernate", Extensions: []string{".java"}, ParseTables: extractJPATables},
 	{Rule: "NestJS", Category: "api", Kind: "nest", Extensions: []string{".ts"}},
-	{Rule: "Prisma", Category: "db", Kind: "prisma", Extensions: []string{".prisma"}},
-	{Rule: "Raw SQL DDL", Category: "db", Kind: "sql_ddl", Extensions: []string{".sql"}},
+	{Rule: "Prisma", Category: "db", Kind: "prisma", Extensions: []string{".prisma"}, ParseTables: extractPrismaTables},
+	{Rule: "Raw SQL DDL", Category: "db", Kind: "sql_ddl", Extensions: []string{".sql"}, ParseTables: extractSQLDDLTables},
 	{Rule: "Ruby on Rails", Category: "api", Kind: "rails", Extensions: []string{".rb"}},
-	{Rule: "SQLAlchemy", Category: "db", Kind: "sqlalchemy", Extensions: []string{".py"}},
+	{Rule: "SQLAlchemy", Category: "db", Kind: "python_orm", Extensions: []string{".py"}, ParseTables: extractTablesFromFile},
 	{Rule: "Spring Boot", Category: "api", Kind: "spring", Extensions: []string{".java"}},
-	{Rule: "TypeORM", Category: "db", Kind: "typeorm", Extensions: []string{".ts"}},
+	{Rule: "TypeORM", Category: "db", Kind: "typeorm", Extensions: []string{".ts"}, ParseTables: extractTypeORMTables},
 }
 
 // byRule indexes the registry by rule name for O(1) lookups from check.go.
@@ -95,9 +109,16 @@ func ExtractorsForExt(ext, category string) []string {
 	if !ok || len(entries) == 0 {
 		return nil
 	}
-	kinds := make([]string, len(entries))
-	for i, e := range entries {
-		kinds[i] = e.Kind
+	// Deduplicated: SQLAlchemy and Django ORM are two rules behind one
+	// parser, so .py names the kind python_orm once rather than twice.
+	seen := make(map[string]bool, len(entries))
+	kinds := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if seen[e.Kind] {
+			continue
+		}
+		seen[e.Kind] = true
+		kinds = append(kinds, e.Kind)
 	}
 	sort.Strings(kinds)
 	return kinds
@@ -136,4 +157,29 @@ func IsORMRule(rule string) bool {
 func IsWebFrameworkRule(rule string) bool {
 	e, ok := byRule[rule]
 	return ok && e.Category == "api"
+}
+
+// DBParsersForExt returns one parser per distinct db extractor kind claiming
+// the extension, in sorted kind order.
+//
+// It returns parsers rather than kinds so the caller has nothing left to
+// switch on. The dispatch it replaced took kinds[0] and let everything it did
+// not name fall through to the Python parser, which was right only because
+// the two rules sharing .py happen to share a parser -- an accident, not a
+// guarantee, and the next db extractor added to the registry would have been
+// silently skipped or misrouted.
+func DBParsersForExt(ext string) []func(path string) ([]schema.Table, error) {
+	kinds := ExtractorsForExt(ext, "db")
+	if len(kinds) == 0 {
+		return nil
+	}
+	parsers := make([]func(path string) ([]schema.Table, error), 0, len(kinds))
+	for _, kind := range kinds {
+		e, ok := byCatKind["db"][kind]
+		if !ok || e.ParseTables == nil {
+			continue
+		}
+		parsers = append(parsers, e.ParseTables)
+	}
+	return parsers
 }

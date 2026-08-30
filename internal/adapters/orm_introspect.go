@@ -84,36 +84,27 @@ func extractDBSchemas(repoPath string, excluder *pathfilter.Excluder) ([]schema.
 		}
 
 		ext := filepath.Ext(path)
-		if len(ExtractorsForExt(ext, "db")) == 0 {
+		parsers := DBParsersForExt(ext)
+		if len(parsers) == 0 {
 			return nil
 		}
 
+		// Both the extension gate and the parser choice come from the single
+		// registry in extractors.go, so there is no switch here to drift out of
+		// step with it. The switch this replaced keyed on the first of the
+		// extension's kinds and let every kind it did not name fall through to
+		// the Python parser, which was correct only because the two rules
+		// sharing .py happen to share a parser -- the next db extractor added
+		// would have been misrouted with nothing reporting it.
 		var tables []schema.Table
-		// The dispatch is keyed on the db extractor's Kind for this extension,
-		// read from the single registry. The previous switch hardcoded every
-		// extension; adding a new ORM without updating this switch silently
-		// skipped its files. Now the extension gate above already confirmed a
-		// db extractor claims this extension, so the switch only names the
-		// parser each Kind maps to.
-		kinds := ExtractorsForExt(ext, "db")
-		kind := kinds[0]
-		switch kind {
-		case "hibernate":
-			tables, err = extractJPATables(path)
-		case "sql_ddl":
-			tables, err = extractSQLDDLTables(path)
-		case "prisma":
-			tables, err = extractPrismaTables(path)
-		case "typeorm":
-			tables, err = extractTypeORMTables(path)
-		case "activerecord":
-			tables, err = extractActiveRecordTables(path)
-		default:
-			// SQLAlchemy and Django ORM both parse .py files through the same
-			// introspection path; the default covers both.
-			tables, err = extractTablesFromFile(path)
+		for _, parse := range parsers {
+			parsed, perr := parse(path)
+			if perr != nil {
+				continue
+			}
+			tables = append(tables, parsed...)
 		}
-		if err != nil || len(tables) == 0 {
+		if len(tables) == 0 {
 			return nil
 		}
 

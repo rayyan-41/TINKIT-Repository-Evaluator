@@ -36,7 +36,11 @@ func TestExtractorsForExt_DB(t *testing.T) {
 		ext  string
 		want []string
 	}{
-		{".py", []string{"django_orm", "sqlalchemy"}},
+		// SQLAlchemy and Django ORM are two rules behind one parser, so
+		// .py names a single kind. Returning one kind per rule made the
+		// dispatch pick between two entries that resolve to the same
+		// parser, which is a choice with no right answer.
+		{".py", []string{"python_orm"}},
 		{".prisma", []string{"prisma"}},
 		{".ts", []string{"typeorm"}},
 		{".java", []string{"hibernate"}},
@@ -126,5 +130,49 @@ func TestRuleExists(t *testing.T) {
 	}
 	if RuleExists("nonexistent") {
 		t.Error("RuleExists(\"nonexistent\") = true, want false")
+	}
+}
+
+// Every db entry must carry the parser it dispatches to. A nil ParseTables
+// would mean the extension gate admits a file that nothing then reads -- the
+// silent skip the registry exists to make impossible.
+func TestDBEntriesCarryAParser(t *testing.T) {
+	for _, e := range ExtractorRegistry {
+		if e.Category != "db" {
+			continue
+		}
+		t.Run(e.Rule, func(t *testing.T) {
+			if e.ParseTables == nil {
+				t.Errorf("db rule %q has no ParseTables; its files would be admitted by the extension gate and then read by nothing", e.Rule)
+			}
+			if len(DBParsersForExt(e.Extensions[0])) == 0 {
+				t.Errorf("db rule %q claims %q but DBParsersForExt returns no parser for it", e.Rule, e.Extensions[0])
+			}
+		})
+	}
+}
+
+// Two rules sharing one extension must not produce two parsers for it unless
+// they genuinely have two parsers, or every .py file would be read twice and
+// its tables emitted twice.
+func TestDBParsersForExtDeduplicates(t *testing.T) {
+	cases := []struct {
+		ext  string
+		want int
+	}{
+		{".py", 1},
+		{".prisma", 1},
+		{".ts", 1},
+		{".rb", 1},
+		{".java", 1},
+		{".sql", 1},
+		{".go", 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.ext, func(t *testing.T) {
+			if got := len(DBParsersForExt(tc.ext)); got != tc.want {
+				t.Errorf("DBParsersForExt(%q) returned %d parsers, want %d", tc.ext, got, tc.want)
+			}
+		})
 	}
 }

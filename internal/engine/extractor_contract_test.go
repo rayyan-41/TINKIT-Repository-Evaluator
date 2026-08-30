@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"fmt"
 	"sort"
 	"testing"
 
@@ -81,7 +80,4 @@ func TestExtractorRegistryContract(t *testing.T) {
 	if !sort.StringsAreSorted(sorted) {
 		t.Error("registry is not sorted by Rule; sort it for deterministic iteration")
 	}
-
-	fmt.Printf("contract: %d rules checked, %d registry entries verified (%d db, %d api)\n",
-		len(ruleNames), len(adapters.ExtractorRegistry), dbCount, apiCount)
 }
