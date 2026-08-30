@@ -10,6 +10,36 @@ type TinkitManifest struct {
 	// a filename. Additive and omitempty: an older schema or a scan that
 	// produced no index serialises with no index key at all.
 	Index *IndexInfo `json:"index,omitempty"`
+	// Summary frames the repository in one read, so a consumer does not open
+	// nine files to learn how big it is. Additive and omitempty.
+	Summary *Summary `json:"summary,omitempty"`
+}
+
+// Summary frames the repository in one read: how big it is and how many
+// findings it carries. Every value is moved from output the run already
+// produced, not derived — no risk scores, no ratios, no narrative synthesis
+// (§1). The block is additive and omitempty so it does not bump
+// tinkit_schema_version.
+type Summary struct {
+	TotalFiles     int               `json:"total_files"`
+	TotalLOC       int               `json:"total_loc"`
+	Languages      []LanguageSummary `json:"languages"`
+	Organization   string            `json:"code_organization"`
+	BySeverity     map[string]int    `json:"findings_by_severity"`
+	TotalFindings  int               `json:"total_findings"`
+	TotalPackages  int               `json:"total_packages,omitempty"`
+	TotalEndpoints int               `json:"total_endpoints,omitempty"`
+	TotalTables    int               `json:"total_tables,omitempty"`
+	TotalCommits   int               `json:"total_commits_captured,omitempty"`
+}
+
+// LanguageSummary is the subset of Language the summary needs — name, file
+// count, and lines of code — so the summary carries no weighting or
+// percentage that a consumer could mistake for an independent computation.
+type LanguageSummary struct {
+	Name  string `json:"name"`
+	Files int    `json:"files"`
+	LOC   int    `json:"loc"`
 }
 
 type RunInfo struct {

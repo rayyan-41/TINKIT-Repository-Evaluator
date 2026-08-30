@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -198,7 +199,6 @@ func TestCountTables_DeduplicatesAcrossSources(t *testing.T) {
 	})
 }
 
-
 // The four statuses are unchanged by coverage: a compose-only repo still
 // reports succeeded_empty, now with populated inputs_skipped.
 func TestBuildManifest_ComposeOnlyStatusUnchanged(t *testing.T) {
@@ -236,5 +236,229 @@ func TestBuildManifest_ComposeOnlyStatusUnchanged(t *testing.T) {
 	}
 	if len(platforms.Coverage.InputsSkipped) != 1 {
 		t.Errorf("expected 1 skipped input, got %d", len(platforms.Coverage.InputsSkipped))
+	}
+}
+
+// The summary's totals must equal the sum of the per-category totals in the
+// same manifest — this is the invariant that prevents the summary from
+// contradicting the categories it summarises.
+func TestBuildManifest_SummaryTotalsMatchCategories(t *testing.T) {
+	dir := t.TempDir()
+	check := &schema.TinkitCheck{
+		Stats: schema.RepoStats{TotalFiles: 42, TotalLOC: 1500},
+		CodeOrganization: schema.CodeOrganization{
+			Style: schema.StyleLayerOrganized,
+		},
+		Repo: schema.RepoInfo{Path: dir, CommitSHA: "abc123", Branch: "main"},
+	}
+	cfg := config.DefaultConfig()
+
+	results := map[string]*adapters.CategoryResult{
+		"security": {
+			Category: "security",
+			Status:   schema.StatusSucceeded,
+			Findings: []schema.Finding{
+				{Severity: "high"},
+				{Severity: "medium"},
+				{Severity: "low"},
+			},
+		},
+		"secrets": {
+			Category: "secrets",
+			Status:   schema.StatusSucceededEmpty,
+		},
+		"platforms": {
+			Category:    "platforms",
+			Status:      schema.StatusSucceeded,
+			IaCFindings: []schema.Finding{{Severity: "medium"}},
+		},
+		"dependencies": {
+			Category: "dependencies",
+			Status:   schema.StatusSucceeded,
+			Packages: []schema.Package{
+				{Name: "a", Vulnerabilities: []schema.Vulnerability{{Severity: "high"}, {Severity: "low"}}},
+				{Name: "b", Vulnerabilities: []schema.Vulnerability{{Severity: "medium"}}},
+			},
+		},
+		"api": {
+			Category:  "api",
+			Status:    schema.StatusSucceeded,
+			Endpoints: []schema.Endpoint{{Path: "/a"}, {Path: "/b"}, {Path: "/c"}},
+		},
+		"database": {
+			Category: "database",
+			Status:   schema.StatusSucceeded,
+			Schemas: []schema.TableSchema{
+				{Tables: []schema.Table{{Name: "users"}, {Name: "orders"}}},
+			},
+		},
+		"git_history": {
+			Category: "git_history",
+			Status:   schema.StatusSucceeded,
+			Commits:  []schema.Commit{{SHA: "a"}, {SHA: "b"}, {SHA: "c"}, {SHA: "d"}},
+		},
+		"call_graph": {
+			Category: "call_graph",
+			Status:   schema.StatusSucceededEmpty,
+		},
+	}
+
+	manifest, err := buildManifest(dir, check, cfg, results, nil, 1, nil, 0)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if manifest.Summary == nil {
+		t.Fatal("summary should not be nil")
+	}
+
+	// summary.total_findings == sum of category total_findings
+	var catTotalFindings int
+	for _, info := range manifest.Categories {
+		catTotalFindings += info.TotalFindings
+	}
+	if manifest.Summary.TotalFindings != catTotalFindings {
+		t.Errorf("summary.total_findings=%d but sum of categories=%d",
+			manifest.Summary.TotalFindings, catTotalFindings)
+	}
+
+	// summary.total_packages == categories.dependencies.total_packages
+	if manifest.Summary.TotalPackages != manifest.Categories["dependencies"].TotalPackages {
+		t.Errorf("summary.total_packages=%d but dependencies.total_packages=%d",
+			manifest.Summary.TotalPackages, manifest.Categories["dependencies"].TotalPackages)
+	}
+
+	// summary.total_endpoints == categories.api.total_endpoints
+	if manifest.Summary.TotalEndpoints != manifest.Categories["api"].TotalEndpoints {
+		t.Errorf("summary.total_endpoints=%d but api.total_endpoints=%d",
+			manifest.Summary.TotalEndpoints, manifest.Categories["api"].TotalEndpoints)
+	}
+
+	// summary.total_tables == categories.database.total_tables
+	if manifest.Summary.TotalTables != manifest.Categories["database"].TotalTables {
+		t.Errorf("summary.total_tables=%d but database.total_tables=%d",
+			manifest.Summary.TotalTables, manifest.Categories["database"].TotalTables)
+	}
+
+	// summary.total_commits_captured == categories.git_history.total_commits_captured
+	if manifest.Summary.TotalCommits != manifest.Categories["git_history"].TotalCommits {
+		t.Errorf("summary.total_commits_captured=%d but git_history.total_commits_captured=%d",
+			manifest.Summary.TotalCommits, manifest.Categories["git_history"].TotalCommits)
+	}
+}
+
+// findings_by_severity must sum to total_findings: no bucket is unaccounted
+// for and none is counted twice.
+func TestBuildManifest_SummaryFindingsBySeveritySumsCorrectly(t *testing.T) {
+	dir := t.TempDir()
+	check := &schema.TinkitCheck{
+		Repo: schema.RepoInfo{Path: dir, CommitSHA: "abc123", Branch: "main"},
+	}
+	cfg := config.DefaultConfig()
+
+	results := map[string]*adapters.CategoryResult{
+		"security": {
+			Category: "security",
+			Status:   schema.StatusSucceeded,
+			Findings: []schema.Finding{
+				{Severity: "high"}, {Severity: "high"}, {Severity: "medium"},
+			},
+		},
+		"dependencies": {
+			Category: "dependencies",
+			Status:   schema.StatusSucceeded,
+			Packages: []schema.Package{
+				{Vulnerabilities: []schema.Vulnerability{{Severity: "high"}, {Severity: "low"}, {Severity: "low"}}},
+			},
+		},
+	}
+
+	manifest, err := buildManifest(dir, check, cfg, results, nil, 1, nil, 0)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	var severitySum int
+	for _, n := range manifest.Summary.BySeverity {
+		severitySum += n
+	}
+	if severitySum != manifest.Summary.TotalFindings {
+		t.Errorf("findings_by_severity sums to %d but total_findings=%d",
+			severitySum, manifest.Summary.TotalFindings)
+	}
+
+	if manifest.Summary.BySeverity["high"] != 3 {
+		t.Errorf("expected 3 high, got %d", manifest.Summary.BySeverity["high"])
+	}
+	if manifest.Summary.BySeverity["medium"] != 1 {
+		t.Errorf("expected 1 medium, got %d", manifest.Summary.BySeverity["medium"])
+	}
+	if manifest.Summary.BySeverity["low"] != 2 {
+		t.Errorf("expected 2 low, got %d", manifest.Summary.BySeverity["low"])
+	}
+}
+
+// A manifest built from an empty run must serialise a valid summary rather
+// than null — an omitempty pointer that never gets populated would leave the
+// key absent, but the summary should always be present even when the repo is
+// trivial.
+func TestBuildManifest_EmptyRunValidSummary(t *testing.T) {
+	dir := t.TempDir()
+	check := &schema.TinkitCheck{
+		Stats: schema.RepoStats{TotalFiles: 0, TotalLOC: 0},
+		Repo:  schema.RepoInfo{Path: dir, CommitSHA: "abc123", Branch: "main"},
+	}
+	cfg := config.DefaultConfig()
+
+	manifest, err := buildManifest(dir, check, cfg, nil, nil, 1, nil, 0)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if manifest.Summary == nil {
+		t.Fatal("summary must not be nil even for an empty run")
+	}
+
+	// Must round-trip through JSON without error and without the key vanishing.
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if _, ok := m["summary"]; !ok {
+		t.Error("summary key must be present in serialised manifest")
+	}
+}
+
+// TruffleHog does not grade secrets, so a secret finding arrives with an
+// empty Severity. Bucketing it under the empty string put a findings_by_severity
+// key of "" in the manifest -- output a consumer has to special-case before it
+// can read the block at all.
+func TestSummarySeverityBucketsUnknown(t *testing.T) {
+	check := &schema.TinkitCheck{}
+	results := map[string]*adapters.CategoryResult{
+		"secrets": {
+			Category: "secrets",
+			Status:   schema.StatusSucceeded,
+			Findings: []schema.Finding{{RuleID: "AWS"}},
+		},
+		"security": {
+			Category: "security",
+			Status:   schema.StatusSucceeded,
+			Findings: []schema.Finding{{RuleID: "x", Severity: "high"}},
+		},
+	}
+	summary := buildSummary(check, results, map[string]schema.CategoryInfo{})
+	if _, bad := summary.BySeverity[""]; bad {
+		t.Errorf("findings_by_severity must not carry an empty key, got %v", summary.BySeverity)
+	}
+	if summary.BySeverity["unknown"] != 1 {
+		t.Errorf("ungraded finding should bucket as unknown, got %v", summary.BySeverity)
+	}
+	if summary.TotalFindings != 2 {
+		t.Errorf("total_findings = %d, want 2", summary.TotalFindings)
 	}
 }
