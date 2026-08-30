@@ -3,8 +3,12 @@ package schema
 // FileIndex is the inverted index that maps every file path mentioned in any
 // category back to the records that name it. It exists so a consuming agent can
 // ask "what touches auth/routes.py?" without opening every shard and joining
-// them on file path -- the join Tinkit exists to have already done (design doc
-// §14, C1 brief).
+// them on file path -- the join Tinkit exists to have already done.
+//
+// There is no design-doc section to cite here: the index is new, and §14 is
+// Testing & Validation Strategy. An unresolvable § reference is worse than
+// none, because this repo's convention is that every one of them can be
+// looked up.
 //
 // Paths appear only if at least one record names them. This is an index, not a
 // directory listing: listing every file in the repository would be enormous and

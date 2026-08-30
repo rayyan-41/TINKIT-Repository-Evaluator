@@ -39,7 +39,7 @@ func TestBuildFileEntries_MultiCategory(t *testing.T) {
 		},
 	}
 
-	entries := buildFileEntries(results)
+	entries := buildFileEntries("", results)
 
 	if len(entries) != 1 {
 		t.Fatalf("expected 1 entry, got %d", len(entries))
@@ -71,7 +71,7 @@ func TestBuildFileEntries_NoOrphans(t *testing.T) {
 		},
 	}
 
-	entries := buildFileEntries(results)
+	entries := buildFileEntries("", results)
 
 	if len(entries) != 1 {
 		t.Fatalf("expected 1 entry, got %d", len(entries))
@@ -101,7 +101,7 @@ func TestBuildFileEntries_SortStable(t *testing.T) {
 	}
 
 	for i := 0; i < 10; i++ {
-		entries := buildFileEntries(base)
+		entries := buildFileEntries("", base)
 		if len(entries) != 3 {
 			t.Fatalf("iteration %d: expected 3 entries, got %d", i, len(entries))
 		}
@@ -121,7 +121,7 @@ func TestBuildFileEntries_SortStable(t *testing.T) {
 // empty index rather than null or a missing file.
 func TestBuildFileEntries_EmptyScan(t *testing.T) {
 	results := map[string]*adapters.CategoryResult{}
-	entries := buildFileEntries(results)
+	entries := buildFileEntries("", results)
 
 	if entries == nil {
 		t.Fatal("entries is nil; want non-nil empty slice")
@@ -201,7 +201,7 @@ func TestBuildAndWriteIndex_Integration(t *testing.T) {
 		},
 	}
 
-	if err := BuildAndWriteIndex(latestDir, results); err != nil {
+	if err := BuildAndWriteIndex(latestDir, "", results); err != nil {
 		t.Fatalf("BuildAndWriteIndex: %v", err)
 	}
 
@@ -256,7 +256,7 @@ func TestBuildFileEntries_FindingRefSort(t *testing.T) {
 		},
 	}
 
-	entries := buildFileEntries(results)
+	entries := buildFileEntries("", results)
 	if len(entries) != 1 {
 		t.Fatalf("expected 1 entry, got %d", len(entries))
 	}
@@ -296,7 +296,7 @@ func TestBuildFileEntries_Database(t *testing.T) {
 		},
 	}
 
-	entries := buildFileEntries(results)
+	entries := buildFileEntries("", results)
 	if len(entries) != 1 {
 		t.Fatalf("expected 1 entry, got %d", len(entries))
 	}
@@ -309,5 +309,32 @@ func TestBuildFileEntries_Database(t *testing.T) {
 	}
 	if entries[0].Tables[1] != "users" {
 		t.Errorf("tables[1] = %q, want users", entries[0].Tables[1])
+	}
+}
+
+// A great many repositories put everything under src/ or app/. Keying the
+// module on the first path component alone collapsed all of them to one
+// module, which makes by_module.json a single row saying nothing -- on exactly
+// the large repositories this index exists for.
+func TestModuleKeyDescendsThroughSourceContainers(t *testing.T) {
+	cases := []struct {
+		path string
+		want string
+	}{
+		{"auth/routes.py", "auth"},
+		{"src/auth/routes.ts", "src/auth"},
+		{"src/payments/api/handler.ts", "src/payments"},
+		{"app/models/user.rb", "app/models"},
+		{"internal/adapters/checkov.go", "internal/adapters"},
+		{"packages/ui/button.tsx", "packages/ui"},
+		{"main.go", "."},
+		{"src/main.ts", "src"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.path, func(t *testing.T) {
+			if got := moduleKey(tc.path); got != tc.want {
+				t.Errorf("moduleKey(%q) = %q, want %q", tc.path, got, tc.want)
+			}
+		})
 	}
 }
