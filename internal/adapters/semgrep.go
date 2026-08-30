@@ -94,6 +94,7 @@ func (a *SemgrepAdapter) Run(ctx context.Context, repoPath string, opts RunOptio
 		Status:         status,
 		Findings:       findings,
 		DatasetVersion: datasetVersion,
+		DatasetTool:    engine,
 	}, nil
 }
 
@@ -312,12 +313,16 @@ func digestLocalRules(rules string) string {
 // network. Only this specific cause is reclassified to not_applicable;
 // a rule syntax error, a crash, a timeout, or an OOM stays failed.
 //
-// The detection is narrow: it checks that the configured ruleset is
-// "auto" (or empty, which defaults to "auto") and that the stderr
-// contains text indicating a network or registry failure. Opengrep's
-// error messages for this class of failure mention "registry", "fetch",
-// "download", "connect", "network", "timeout", or "resolve" -- any of
-// these in the stderr, combined with an "auto" ruleset, is enough.
+// The match is on whole phrases, not on single words. The first version
+// of this function matched any stderr containing "http", "timeout",
+// "resolve", "fetch" or "download", which is text that appears in a
+// great many unrelated engine errors -- a crash whose stderr merely
+// quoted a URL would have been reported as not_applicable, and the scan
+// would have exited 0 saying nothing was wrong with the security stage.
+// Reclassifying a genuine failure into "we did not look" is the silent
+// failure this whole change set exists to remove, so the cost of a false
+// positive here is much higher than the cost of a false negative: an
+// unrecognised network message stays failed, which is loud and correct.
 func isNetworkRulesetFailure(rules string, err error) bool {
 	if rules != "" && rules != DefaultSecurityRules {
 		return false
@@ -329,13 +334,29 @@ func isNetworkRulesetFailure(rules string, err error) bool {
 	}
 	stderr := strings.ToLower(string(exitErr.Stderr))
 
-	networkKeywords := []string{
-		"registry", "fetch", "download",
-		"connect", "network", "timeout",
-		"resolve", "dns", "http",
+	// Phrases the engine and its HTTP stack emit when the registry cannot
+	// be reached. Each names a transport or resolution failure explicitly;
+	// none of them can be produced by a rule that merely mentions a URL.
+	networkPhrases := []string{
+		"failed to download config",
+		"failed to download rules",
+		"failed to fetch",
+		"could not fetch",
+		"unable to fetch",
+		"error fetching",
+		"failed to connect",
+		"connection refused",
+		"connection reset",
+		"connection timed out",
+		"network is unreachable",
+		"temporary failure in name resolution",
+		"name or service not known",
+		"no such host",
+		"could not reach the registry",
+		"unable to reach the registry",
 	}
-	for _, kw := range networkKeywords {
-		if strings.Contains(stderr, kw) {
+	for _, phrase := range networkPhrases {
+		if strings.Contains(stderr, phrase) {
 			return true
 		}
 	}

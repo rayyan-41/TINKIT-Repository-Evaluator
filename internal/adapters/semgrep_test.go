@@ -284,6 +284,45 @@ func TestNetworkFailureReclassification(t *testing.T) {
 			stderr:     "fatal error: runtime: out of memory",
 			wantStatus: schema.StatusFailed,
 		},
+		// The five cases below are engine failures whose stderr merely
+		// contains a word that also appears in a network message. An
+		// earlier version of isNetworkRulesetFailure matched on single
+		// words -- "http", "timeout", "resolve", "fetch", "download" --
+		// and reported every one of these as not_applicable, so the scan
+		// exited 0 claiming the security stage had nothing to look at
+		// when in fact it had crashed. Reclassifying a genuine failure
+		// into "we did not look" is the silent failure this change set
+		// exists to remove.
+		{
+			name:       "rule quoting a URL stays failed",
+			rules:      "auto",
+			stderr:     "error: invalid pattern in rule http-insecure-request at line 12",
+			wantStatus: schema.StatusFailed,
+		},
+		{
+			name:       "stage timeout stays failed",
+			rules:      "auto",
+			stderr:     "error: analysis timeout exceeded while scanning src/",
+			wantStatus: schema.StatusFailed,
+		},
+		{
+			name:       "unresolvable rule reference stays failed",
+			rules:      "auto",
+			stderr:     "error: could not resolve rule reference p/insecure",
+			wantStatus: schema.StatusFailed,
+		},
+		{
+			name:       "download word in an unrelated finding stays failed",
+			rules:      "auto",
+			stderr:     "error: rule java.lang.security.unsafe-download is malformed",
+			wantStatus: schema.StatusFailed,
+		},
+		{
+			name:       "dns word in a rule id stays failed",
+			rules:      "auto",
+			stderr:     "error: parse error in dns-rebinding rule",
+			wantStatus: schema.StatusFailed,
+		},
 	}
 
 	for _, tc := range cases {

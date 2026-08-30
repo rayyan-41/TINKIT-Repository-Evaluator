@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"time"
 
 	"github.com/rayyan-41/Tinkit/internal/adapters"
@@ -227,13 +228,27 @@ func buildManifest(check *schema.TinkitCheck, cfg *config.TinkitConfig, results 
 	// the lockfile pins. Merging here lets the manifest carry that
 	// identity alongside the lockfile's binary version without requiring
 	// the lockfile to predict it.
-	for cat, result := range results {
-		if result.DatasetVersion == "" {
+	//
+	// The key is the adapter's DatasetTool, not its category. Keying by
+	// category invented a tool_versions entry named "security" with an
+	// empty binary_version while the real opengrep entry carried no
+	// ruleset identity -- the section 2.1 provenance record read
+	// backwards. The categories are visited in sorted order because map
+	// iteration in an emission path is how this project has already
+	// broken byte-identical output once.
+	datasetCats := make([]string, 0, len(results))
+	for cat := range results {
+		datasetCats = append(datasetCats, cat)
+	}
+	sort.Strings(datasetCats)
+	for _, cat := range datasetCats {
+		result := results[cat]
+		if result.DatasetVersion == "" || result.DatasetTool == "" {
 			continue
 		}
-		tv := toolVersions[cat]
+		tv := toolVersions[result.DatasetTool]
 		tv.DatasetVersion = result.DatasetVersion
-		toolVersions[cat] = tv
+		toolVersions[result.DatasetTool] = tv
 	}
 
 	manifest := &schema.TinkitManifest{

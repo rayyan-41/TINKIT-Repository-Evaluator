@@ -97,7 +97,15 @@ type CategoryResult struct {
 	// security adapter fills this with either a sha256 digest of local
 	// rule files or a marker that the ruleset was fetched over the
 	// network and is therefore unpinned.
+	//
+	// DatasetTool names the tool the dataset belongs to, and must match
+	// the tool's key in tinkit.lock. It exists because the first version
+	// of this plumbing keyed tool_versions by the adapter's *category*,
+	// which invented a tool named "security" carrying no binary version
+	// and left the real opengrep entry with no ruleset identity at all --
+	// the opposite of the section 2.1 provenance this field is for.
 	DatasetVersion string
+	DatasetTool    string
 }
 
 // commandFailureReason builds a diagnosable reason string from a failed tool
