@@ -48,6 +48,20 @@ func BuildAndWriteIndex(latestDir, repoPath string, results map[string]*adapters
 	if err := writeJSON(filepath.Join(indexDir, "by_module.json"), moduleIndex); err != nil {
 		return err
 	}
+
+	// Symbol index: definitions from universal-ctags. Called here rather
+	// than from scan.go so every index file is built from the same
+	// in-memory results in one place.
+	if err := BuildAndWriteSymbolIndex(indexDir, results); err != nil {
+		return err
+	}
+
+	// Hotspot index: churn joined with finding density. Same rationale
+	// -- built from the same results, in the same function.
+	if err := BuildAndWriteHotspots(indexDir, results); err != nil {
+		return err
+	}
+
 	return nil
 }
 

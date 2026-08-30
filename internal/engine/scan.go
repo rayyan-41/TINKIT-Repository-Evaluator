@@ -38,6 +38,7 @@ func RunScan(repoPath string, check *schema.TinkitCheck, lock *config.TinkitLock
 		adapters.NewORMIntrospectAdapter(),
 		adapters.NewAPIExtractAdapter(),
 		adapters.NewCallGraphAdapter(),
+		adapters.NewCtagsAdapter(),
 	})
 
 	ctx := context.Background()
@@ -200,6 +201,12 @@ func buildManifest(repoPath string, check *schema.TinkitCheck, cfg *config.Tinki
 			info.TotalEdges = len(result.Edges)
 		case "git_history":
 			info.TotalCommits = len(result.Commits)
+		case "symbols":
+			// The symbols category writes to the index
+			// (by_symbol.json), not to a per-category shard.
+			// Clear the default path so the manifest does not
+			// point at a file that does not exist.
+			info.Path = ""
 		}
 
 		categories[cat] = info

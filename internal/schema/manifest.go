@@ -111,4 +111,5 @@ var AllCategories = []string{
 	"platforms",
 	"secrets",
 	"security",
+	"symbols",
 }

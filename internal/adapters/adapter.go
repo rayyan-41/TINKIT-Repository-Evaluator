@@ -101,6 +101,11 @@ type CategoryResult struct {
 	// ranking (schema.GitHistoryShard.FileChurn) from Run through to the
 	// shard the scan writes; see git.go's rankFileChurn.
 	FileChurn []schema.FileChurnEntry
+	// Symbols carries the universal-ctags adapter's symbol definitions
+	// from Run through to the index writer. Additive and omitempty: a
+	// category that produces no symbols serialises with no symbols key
+	// at all, so existing output stays byte-identical (section 2.1).
+	Symbols []schema.SymbolEntry
 	// DatasetVersion records the identity of the dataset or ruleset an
 	// adapter used, so the manifest's tool_versions can carry it. The
 	// security adapter fills this with either a sha256 digest of local
