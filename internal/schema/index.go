@@ -82,8 +82,8 @@ type ModuleEntry struct {
 // repositories: a file with N findings yields at most N*(N-1)/2 same_file
 // pairs, which can dwarf every other output file combined.
 type EdgeIndex struct {
-	TinkitSchemaVersion string  `json:"tinkit_schema_version"`
-	Edges               []Edge  `json:"edges"`
+	TinkitSchemaVersion string `json:"tinkit_schema_version"`
+	Edges               []Edge `json:"edges"`
 }
 
 // Edge is one co-location relationship between two records. The relation
