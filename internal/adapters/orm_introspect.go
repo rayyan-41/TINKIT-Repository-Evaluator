@@ -84,7 +84,7 @@ func extractDBSchemas(repoPath string, excluder *pathfilter.Excluder) ([]schema.
 		}
 
 		ext := filepath.Ext(path)
-		if ext != ".py" && ext != ".js" && ext != ".ts" && ext != ".java" && ext != ".rb" && ext != ".sql" {
+		if ext != ".py" && ext != ".js" && ext != ".ts" && ext != ".java" && ext != ".rb" && ext != ".sql" && ext != ".prisma" {
 			return nil
 		}
 
@@ -98,6 +98,12 @@ func extractDBSchemas(repoPath string, excluder *pathfilter.Excluder) ([]schema.
 			// sql_ddl.go for why that is a second path to the same
 			// schema.Table output, not a fallback bolted onto this one.
 			tables, err = extractSQLDDLTables(path)
+		case ".prisma":
+			tables, err = extractPrismaTables(path)
+		case ".ts":
+			tables, err = extractTypeORMTables(path)
+		case ".rb":
+			tables, err = extractActiveRecordTables(path)
 		default:
 			tables, err = extractTablesFromFile(path)
 		}
