@@ -48,8 +48,8 @@ func BuildAndWriteSymbolIndex(indexDir string, results map[string]*adapters.Cate
 // This is a join, not a judgement (design doc §1): the two numbers are
 // emitted alongside the path so a consumer can recompute the ordering.
 // No risk score, no severity weighting, no label.
-func BuildAndWriteHotspots(indexDir string, results map[string]*adapters.CategoryResult) error {
-	hotspots := computeHotspots(results)
+func BuildAndWriteHotspots(indexDir, repoPath string, results map[string]*adapters.CategoryResult) error {
+	hotspots := computeHotspots(repoPath, results)
 
 	if len(hotspots) == 0 {
 		hotspots = []schema.HotspotEntry{}
@@ -72,7 +72,7 @@ func BuildAndWriteHotspots(indexDir string, results map[string]*adapters.Categor
 // Ties break on findings descending, then path ascending: two files with
 // equal churn and equal findings must not order by map iteration (section
 // 2.1).
-func computeHotspots(results map[string]*adapters.CategoryResult) []schema.HotspotEntry {
+func computeHotspots(repoPath string, results map[string]*adapters.CategoryResult) []schema.HotspotEntry {
 	r, ok := results["git_history"]
 	if !ok || r == nil || len(r.FileChurn) == 0 {
 		return nil
@@ -103,7 +103,17 @@ func computeHotspots(results map[string]*adapters.CategoryResult) []schema.Hotsp
 	// path asc. We re-sort by our composite key: churn desc, findings
 	// desc, path asc.
 	entries := make([]schema.HotspotEntry, 0, len(r.FileChurn))
+	// A churn path is only ranked if it resolves inside the scanned tree.
+	// git reports paths relative to the repository root, which is not the
+	// scanned directory when a subdirectory is scanned. Without this the
+	// hotspot list for a fixture was twenty of Tinkit's own source files,
+	// every one of them with findings: 0 -- a ranking of files that are not
+	// in the tree being ranked. by_file.json had the same defect and the
+	// same fix; see withinRepo in index.go.
 	for _, fc := range r.FileChurn {
+		if !withinRepo(repoPath, fc.Path) {
+			continue
+		}
 		entries = append(entries, schema.HotspotEntry{
 			Path:     fc.Path,
 			Churn:    fc.Commits,

@@ -58,7 +58,7 @@ func BuildAndWriteIndex(latestDir, repoPath string, results map[string]*adapters
 
 	// Hotspot index: churn joined with finding density. Same rationale
 	// -- built from the same results, in the same function.
-	if err := BuildAndWriteHotspots(indexDir, results); err != nil {
+	if err := BuildAndWriteHotspots(indexDir, repoPath, results); err != nil {
 		return err
 	}
 

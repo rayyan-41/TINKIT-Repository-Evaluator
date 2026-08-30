@@ -123,7 +123,7 @@ func TestComputeHotspots_Join(t *testing.T) {
 		},
 	}
 
-	hotspots := computeHotspots(results)
+	hotspots := computeHotspots("", results)
 
 	if len(hotspots) != 3 {
 		t.Fatalf("expected 3 hotspots, got %d", len(hotspots))
@@ -162,7 +162,7 @@ func TestComputeHotspots_NoChurn(t *testing.T) {
 		},
 	}
 
-	hotspots := computeHotspots(results)
+	hotspots := computeHotspots("", results)
 	if hotspots != nil {
 		t.Errorf("expected nil hotspots without churn data, got %v", hotspots)
 	}
@@ -183,7 +183,7 @@ func TestComputeHotspots_TiesBreakOnPath(t *testing.T) {
 		},
 	}
 
-	hotspots := computeHotspots(results)
+	hotspots := computeHotspots("", results)
 	if len(hotspots) != 3 {
 		t.Fatalf("expected 3 hotspots, got %d", len(hotspots))
 	}
@@ -220,7 +220,7 @@ func TestComputeHotspots_TiesBreakOnFindings(t *testing.T) {
 		},
 	}
 
-	hotspots := computeHotspots(results)
+	hotspots := computeHotspots("", results)
 	if len(hotspots) != 2 {
 		t.Fatalf("expected 2 hotspots, got %d", len(hotspots))
 	}
@@ -253,7 +253,7 @@ func TestBuildAndWriteHotspots_Integration(t *testing.T) {
 		},
 	}
 
-	if err := BuildAndWriteHotspots(indexDir, results); err != nil {
+	if err := BuildAndWriteHotspots(indexDir, "", results); err != nil {
 		t.Fatalf("BuildAndWriteHotspots: %v", err)
 	}
 

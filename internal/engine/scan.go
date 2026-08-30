@@ -202,11 +202,12 @@ func buildManifest(repoPath string, check *schema.TinkitCheck, cfg *config.Tinki
 		case "git_history":
 			info.TotalCommits = len(result.Commits)
 		case "symbols":
-			// The symbols category writes to the index
-			// (by_symbol.json), not to a per-category shard.
-			// Clear the default path so the manifest does not
-			// point at a file that does not exist.
-			info.Path = ""
+			// The symbols category writes to the index rather than to a
+			// per-category shard. Pointing Path at the index file keeps the
+			// manifest's promise that a category names where to read it:
+			// clearing it left a consumer told symbols succeeded with no way
+			// to find them.
+			info.Path = ".tinkit/latest/index/by_symbol.json"
 		}
 
 		categories[cat] = info
