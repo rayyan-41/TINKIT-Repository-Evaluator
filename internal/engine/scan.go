@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"time"
 
@@ -42,7 +43,13 @@ func RunScan(repoPath string, check *schema.TinkitCheck, lock *config.TinkitLock
 
 	ctx := context.Background()
 
-	maxParallel := 4
+	// Each stage fans out to an external process that is itself parallel and
+	// memory-hungry (semgrep, checkov, osv-scanner). Running one per CPU
+	// core would exhaust memory on a 64-core CI runner and contend for I/O
+	// on a laptop. Capping at NumCPU/2 keeps the machine responsive while
+	// still overlapping I/O-bound stages; the floor of 1 prevents a
+	// single-core VM from stalling entirely.
+	maxParallel := autoConcurrency()
 	if cfg.Concurrency.MaxParallelStages != "auto" {
 		fmt.Sscanf(cfg.Concurrency.MaxParallelStages, "%d", &maxParallel)
 	}
@@ -594,4 +601,18 @@ func lockedToolVersions(lock *config.TinkitLock) map[string]string {
 		out[name] = entry.BinaryVersion
 	}
 	return out
+}
+
+// autoConcurrency derives the default parallelism from the available CPUs.
+// Each scan stage spawns an external process that is itself parallel and
+// memory-hungry, so running one per core would exhaust memory on a many-core
+// machine. Halving the CPU count overlaps I/O-bound stages without
+// overwhelming the system; the floor of 1 prevents a single-core VM from
+// deadlocking on the semaphore.
+func autoConcurrency() int {
+	n := runtime.NumCPU() / 2
+	if n < 1 {
+		n = 1
+	}
+	return n
 }

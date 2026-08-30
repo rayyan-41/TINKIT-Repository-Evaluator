@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/rayyan-41/Tinkit/internal/adapters"
@@ -460,5 +461,18 @@ func TestSummarySeverityBucketsUnknown(t *testing.T) {
 	}
 	if summary.TotalFindings != 2 {
 		t.Errorf("total_findings = %d, want 2", summary.TotalFindings)
+	}
+}
+
+// autoConcurrency must return a positive value derived from the CPU count,
+// and must never exceed it — each stage spawns an external process that is
+// itself parallel.
+func TestAutoConcurrency(t *testing.T) {
+	got := autoConcurrency()
+	if got < 1 {
+		t.Errorf("autoConcurrency() = %d, want >= 1", got)
+	}
+	if got > runtime.NumCPU() {
+		t.Errorf("autoConcurrency() = %d exceeds NumCPU() = %d", got, runtime.NumCPU())
 	}
 }

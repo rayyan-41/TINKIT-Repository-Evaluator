@@ -108,44 +108,31 @@ func appliesTo(kinds []string, kind string) bool {
 }
 
 func extractEndpoints(repoPath string, excluder *pathfilter.Excluder) ([]schema.Endpoint, error) {
+	// Build the set of extensions the api category claims, so the shared
+	// walk can collect these files alongside the db category's in one pass.
+	apiExts := make(map[string]bool)
+	for _, ext := range CategoryExtensions("api") {
+		apiExts[ext] = true
+	}
+
+	files, err := walkRepo(repoPath, excluder, apiExts)
+	if err != nil {
+		return nil, err
+	}
+
 	var endpoints []schema.Endpoint
-
-	err := filepath.Walk(repoPath, func(path string, info os.FileInfo, err error) error {
+	for _, f := range files {
+		if len(routeExtractorsFor(f.Ext)) == 0 {
+			continue
+		}
+		eps, err := extractEndpointsFromFile(repoPath, f.AbsPath)
 		if err != nil {
-			return nil
-		}
-
-		rel, relErr := filepath.Rel(repoPath, path)
-		if relErr != nil {
-			return nil
-		}
-		rel = filepath.ToSlash(rel)
-
-		if info.IsDir() {
-			if rel != "." && (pathfilter.SkipDir(path) || excluder.Matches(rel)) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if excluder.Matches(rel) {
-			return nil
-		}
-
-		ext := filepath.Ext(path)
-		if len(routeExtractorsFor(ext)) == 0 {
-			return nil
-		}
-
-		eps, err := extractEndpointsFromFile(repoPath, path)
-		if err != nil {
-			return nil
+			continue
 		}
 		endpoints = append(endpoints, eps...)
+	}
 
-		return nil
-	})
-
-	return endpoints, err
+	return endpoints, nil
 }
 
 func extractEndpointsFromFile(repoPath, path string) ([]schema.Endpoint, error) {
