@@ -25,6 +25,7 @@ type PlatformsShard struct {
 	Reason              string    `json:"reason,omitempty"`
 	DetectedPlatforms   []string  `json:"detected_platforms"`
 	IaCFindings         []Finding `json:"iac_findings"`
+	Coverage            *Coverage `json:"coverage,omitempty"`
 }
 
 type DatabaseShard struct {

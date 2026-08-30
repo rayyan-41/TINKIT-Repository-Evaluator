@@ -54,6 +54,7 @@ func RunScan(repoPath string, check *schema.TinkitCheck, lock *config.TinkitLock
 		CallGraphRules:  cfg.CallGraph.Rules,
 		Mode:            cfg.Mode,
 		BinDir:          tools.GetBinDir(absPath),
+		ToolVersions:    lockedToolVersions(lock),
 	}
 
 	results, err := registry.RunAll(ctx, check, absPath, opts, maxParallel)
@@ -95,7 +96,7 @@ func RunScan(repoPath string, check *schema.TinkitCheck, lock *config.TinkitLock
 	// writer risks the three disagreeing.
 	grouped := groupAPIResults(results, check)
 
-	manifest, err := buildManifest(check, cfg, results, lock, runNumber, grouped, time.Since(started))
+	manifest, err := buildManifest(absPath, check, cfg, results, lock, runNumber, grouped, time.Since(started))
 	if err != nil {
 		return nil, fmt.Errorf("building manifest: %w", err)
 	}
@@ -148,7 +149,7 @@ func (e *ScanStageError) Error() string {
 	return fmt.Sprintf("stage %s failed: %s", e.Category, e.Reason)
 }
 
-func buildManifest(check *schema.TinkitCheck, cfg *config.TinkitConfig, results map[string]*adapters.CategoryResult, lock *config.TinkitLock, runNumber int, grouped *GroupedResult, elapsed time.Duration) (*schema.TinkitManifest, error) {
+func buildManifest(repoPath string, check *schema.TinkitCheck, cfg *config.TinkitConfig, results map[string]*adapters.CategoryResult, lock *config.TinkitLock, runNumber int, grouped *GroupedResult, elapsed time.Duration) (*schema.TinkitManifest, error) {
 	categories := make(map[string]schema.CategoryInfo)
 
 	for cat, result := range results {
@@ -157,6 +158,7 @@ func buildManifest(check *schema.TinkitCheck, cfg *config.TinkitConfig, results 
 			Path:       fmt.Sprintf(".tinkit/latest/%s.json", cat),
 			Reason:     result.Reason,
 			DurationMS: result.Duration.Milliseconds(),
+			Coverage:   result.Coverage,
 		}
 
 		switch cat {
@@ -318,6 +320,7 @@ func writeCategoryShards(latestDir string, results map[string]*adapters.Category
 				Reason:              result.Reason,
 				DetectedPlatforms:   result.Platforms,
 				IaCFindings:         result.IaCFindings,
+				Coverage:            result.Coverage,
 			}
 			if err := output.WritePlatformsShard(latestDir, shard); err != nil {
 				return err
@@ -410,6 +413,7 @@ func writeMarkdownProjections(repoPath, latestDir string, results map[string]*ad
 				Status:            result.Status,
 				DetectedPlatforms: result.Platforms,
 				IaCFindings:       result.IaCFindings,
+				Coverage:          result.Coverage,
 			}
 			md := output.RenderPlatformsMarkdown(shard)
 			if err := os.WriteFile(filepath.Join(latestDir, cat+".md"), []byte(md), 0644); err != nil {
@@ -493,4 +497,18 @@ func notApplicableReason(check *schema.TinkitCheck, category string) string {
 		return entry.Reason
 	}
 	return "not applicable to this repository"
+}
+
+// lockedToolVersions is the binary version of each installed tool, so an
+// adapter can name the exact build in a reason string without paying to
+// probe it.
+func lockedToolVersions(lock *config.TinkitLock) map[string]string {
+	if lock == nil {
+		return nil
+	}
+	out := make(map[string]string, len(lock.Tools))
+	for name, entry := range lock.Tools {
+		out[name] = entry.BinaryVersion
+	}
+	return out
 }
