@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/rayyan-41/Tinkit/internal/pathfilter"
+	"github.com/rayyan-41/Tinkit/internal/schema"
 )
 
 func TestAPIExtractAdapter_Properties(t *testing.T) {
@@ -259,5 +260,136 @@ func TestSpringPath(t *testing.T) {
 		if got := springPath(c.base, c.path); got != c.want {
 			t.Errorf("springPath(%q, %q) = %q, want %q", c.base, c.path, got, c.want)
 		}
+	}
+}
+
+func TestExtractEndpoints_NestJS(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+		want []schema.Endpoint
+	}{
+		{
+			name: "base path + method path join",
+			src: `@Controller('users')
+export class UsersController {
+  @Get()
+  findAll() {}
+
+  @Get(':id')
+  findOne() {}
+
+  @Post()
+  create() {}
+}`,
+			want: []schema.Endpoint{
+				{Method: "GET", Path: "/users", Handler: "users.controller.ts::findAll", File: "users.controller.ts"},
+				{Method: "GET", Path: "/users/:id", Handler: "users.controller.ts::findOne", File: "users.controller.ts"},
+				{Method: "POST", Path: "/users", Handler: "users.controller.ts::create", File: "users.controller.ts"},
+			},
+		},
+		{
+			name: "empty controller argument",
+			src: `@Controller()
+export class AppController {
+  @Get('health')
+  checkHealth() {}
+}`,
+			want: []schema.Endpoint{
+				{Method: "GET", Path: "/health", Handler: "users.controller.ts::checkHealth", File: "users.controller.ts"},
+			},
+		},
+		{
+			name: "@All emits ANY",
+			src: `@Controller('admin')
+export class AdminController {
+  @All('status')
+  status() {}
+}`,
+			want: []schema.Endpoint{
+				{Method: "ANY", Path: "/admin/status", Handler: "users.controller.ts::status", File: "users.controller.ts"},
+			},
+		},
+		{
+			name: "route parameter :id",
+			src: `@Controller('items')
+export class ItemsController {
+  @Delete(':id')
+  remove() {}
+}`,
+			want: []schema.Endpoint{
+				{Method: "DELETE", Path: "/items/:id", Handler: "users.controller.ts::remove", File: "users.controller.ts"},
+			},
+		},
+		{
+			name: "pure Express .ts file yields no NestJS endpoints",
+			src:  `app.get("/health", (req, res) => { res.json({}); });`,
+			want: []schema.Endpoint{
+				{Method: "GET", Path: "/health", Handler: "users.controller.ts::", File: "users.controller.ts"},
+			},
+		},
+		{
+			name: "file with neither Express nor NestJS yields nothing",
+			src: `const x: number = 1;
+export function helper(): string { return "hi"; }`,
+			want: nil,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "users.controller.ts")
+			if err := os.WriteFile(path, []byte(c.src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			got, err := extractEndpointsFromFile(dir, path)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if len(got) != len(c.want) {
+				t.Fatalf("got %d endpoints, want %d: %+v", len(got), len(c.want), got)
+			}
+			for i, w := range c.want {
+				if got[i].Method != w.Method {
+					t.Errorf("[%d] method = %q, want %q", i, got[i].Method, w.Method)
+				}
+				if got[i].Path != w.Path {
+					t.Errorf("[%d] path = %q, want %q", i, got[i].Path, w.Path)
+				}
+				if got[i].Handler != w.Handler {
+					t.Errorf("[%d] handler = %q, want %q", i, got[i].Handler, w.Handler)
+				}
+			}
+		})
+	}
+}
+
+// A .ts file with both NestJS decorators and Express app.get(...) must yield
+// each route exactly once — no duplication from overlapping patterns.
+func TestExtractEndpoints_NestJSNoDoubleCount(t *testing.T) {
+	dir := t.TempDir()
+	src := `const express = require('express');
+const app = express();
+
+app.get('/api/health', (req, res) => { res.json({}); });
+
+import { Controller, Get } from '@nestjs/common';
+
+@Controller('users')
+export class UsersController {
+  @Get()
+  findAll() {}
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "mixed.ts"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := extractEndpointsFromFile(dir, filepath.Join(dir, "mixed.ts"))
+	if err != nil {
+		t.Fatalf("extract: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("expected 2 endpoints (1 Express + 1 NestJS), got %d: %+v", len(got), got)
 	}
 }
