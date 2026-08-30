@@ -203,9 +203,16 @@ func parseCheckovOutput(output []byte) ([]string, []schema.Finding, []checkovRep
 				start, end = check.FileLineRange[0], check.FileLineRange[1]
 			}
 
-			severity := strings.ToLower(check.Severity)
-			if severity == "" {
-				severity = "medium"
+			// Route through the shared normaliser so checkov's severity
+			// values land on the same five bands every other adapter uses.
+			// checkov reports "LOW"/"MEDIUM"/"HIGH"/"CRITICAL" when a
+			// Prisma Cloud API key is configured, and null otherwise.
+			// NormalizeSeverity handles all of these; the empty case
+			// yields "unknown", but checkov's own docs treat null as
+			// medium-equivalent, so we preserve that default.
+			severity := schema.NormalizeSeverity(check.Severity)
+			if severity == schema.SeverityUnknown && check.Severity == "" {
+				severity = schema.SeverityMedium
 			}
 
 			findings = append(findings, schema.Finding{

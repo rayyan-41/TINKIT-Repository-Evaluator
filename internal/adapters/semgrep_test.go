@@ -82,10 +82,11 @@ func TestParseSemgrepOutput_RealOpengrep(t *testing.T) {
 
 func TestSemgrepSeverityMapping(t *testing.T) {
 	cases := map[string]string{
-		"ERROR":   "high",
-		"WARNING": "medium",
-		"INFO":    "low",
-		"":        "unknown",
+		"ERROR":    "high",
+		"CRITICAL": "critical",
+		"WARNING":  "medium",
+		"INFO":     "low",
+		"":         "unknown",
 	}
 	for in, want := range cases {
 		if got := semgrepSeverity(in); got != want {

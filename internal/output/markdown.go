@@ -30,7 +30,7 @@ func RenderManifestMarkdown(m *schema.TinkitManifest) string {
 		}
 		if m.Summary.TotalFindings > 0 {
 			parts := make([]string, 0, len(m.Summary.BySeverity))
-			for _, sev := range []string{"high", "medium", "low", "unknown"} {
+			for _, sev := range []string{"critical", "high", "medium", "low", "unknown"} {
 				if n, ok := m.Summary.BySeverity[sev]; ok && n > 0 {
 					parts = append(parts, fmt.Sprintf("%s: %d", sev, n))
 				}
