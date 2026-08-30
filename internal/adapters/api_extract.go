@@ -73,6 +73,19 @@ var (
 	// generic and dotted, e.g. `public List<User> findByEmail(`.
 	javaMethodRe = regexp.MustCompile(`^\s*(?:public|protected|private)\s+(?:static\s+|final\s+)*[\w<>\[\],.\s]+?\s+(\w+)\s*\(`)
 	railsRouteRe = regexp.MustCompile(`^\s+(get|post|put|delete|patch)\s+["']([^"']+)["']`)
+	// NestJS method-level decorators: @Get(), @Post(':id'), @All(), etc.
+	// Bare decorators like @Get() (no argument) have no path group — they
+	// serve the controller's base path only. `:id` path parameters pass
+	// through as-is, matching how Spring handles `/{id}`.
+	nestMethodRe = regexp.MustCompile(`^\s*@(Get|Post|Put|Delete|Patch|Options|Head|All)\((?:["']([^"']*)["'])?\)`)
+	// NestJS class-level @Controller('base') sets the prefix for every
+	// method inside the class.
+	nestControllerRe = regexp.MustCompile(`^\s*@Controller\((?:["']([^"']*)["'])?\)`)
+	// TypeScript method declarations for NestJS back-fill. The pattern
+	// requires a plain identifier followed by `(`, so it matches
+	// `findAll()`, `async findOne(@Param() id: string) {}`, etc. but not
+	// decorator lines like `@Get()` (which start with `@`).
+	nestTSMethodRe = regexp.MustCompile(`^\s*(?:async\s+)?(\w+)\s*\(`)
 )
 
 // routeExtractorsFor returns the patterns that apply to a given source file.
@@ -85,8 +98,10 @@ func routeExtractorsFor(ext string) []string {
 	switch ext {
 	case ".py":
 		return []string{"fastapi", "flask", "django"}
-	case ".js", ".ts":
+	case ".js":
 		return []string{"express"}
+	case ".ts":
+		return []string{"express", "nest"}
 	case ".java":
 		return []string{"spring"}
 	case ".rb":
@@ -175,6 +190,12 @@ func extractEndpointsFromFile(repoPath, path string) ([]schema.Endpoint, error) 
 	var pendingRequestMapping string
 	havePendingRequestMapping := false
 
+	// NestJS splits a route across a class-level @Controller("base") and a
+	// method-level @Get("path"). The @Controller decorator precedes the
+	// class keyword, so its path is held in nestBase until the class
+	// declaration consumes it.
+	var nestBase string
+
 	scanner := bufio.NewScanner(f)
 	lineNum := 0
 	for scanner.Scan() {
@@ -206,6 +227,16 @@ func extractEndpointsFromFile(repoPath, path string) ([]schema.Endpoint, error) 
 				Handler: relPath + "::" + currentHandler,
 				File:    relPath,
 			})
+		}
+
+		// In NestJS, the @Controller decorator precedes the class keyword,
+		// so its path is captured first and consumed by the class
+		// declaration that follows — the opposite order from Spring, where
+		// @RequestMapping comes after the class line.
+		if appliesTo(kinds, "nest") {
+			if m := nestControllerRe.FindStringSubmatch(line); m != nil {
+				nestBase = m[1]
+			}
 		}
 
 		if appliesTo(kinds, "spring") {
@@ -252,6 +283,51 @@ func extractEndpointsFromFile(repoPath, path string) ([]schema.Endpoint, error) 
 						Handler: relPath,
 						File:    relPath,
 					})
+				}
+			}
+		}
+
+		// NestJS method decorators (@Get, @Post, etc.) precede the method
+		// declaration. The endpoint is emitted immediately with a temporary
+		// handler, then the method declaration below back-fills the real
+		// name — the same trick Spring uses.
+		if appliesTo(kinds, "nest") {
+			if m := nestMethodRe.FindStringSubmatch(line); m != nil {
+				// @All has no single HTTP verb; emit ANY, the same
+				// convention springMappingRe uses for a bare
+				// @RequestMapping and djangoUrlRe uses for path(...).
+				method := strings.ToUpper(m[1])
+				if m[1] == "All" {
+					method = "ANY"
+				}
+				// NestJS routes always serve from root. The
+				// @Controller base path and the @Get method path are
+				// joined, then prefixed with "/" if not already
+				// present, because @Controller('users') names a
+				// relative prefix but the wire path is /users.
+				joined := springPath(nestBase, m[2])
+				if !strings.HasPrefix(joined, "/") {
+					joined = "/" + joined
+				}
+				endpoints = append(endpoints, schema.Endpoint{
+					Method:  method,
+					Path:    joined,
+					Handler: relPath,
+					File:    relPath,
+				})
+			}
+		}
+
+		// NestJS: TypeScript method declarations look like
+		// `findAll() {}` or `findOne(@Param() id: string) {}`.
+		// The closing paren is followed by a colon or brace.
+		if appliesTo(kinds, "nest") {
+			if m := nestTSMethodRe.FindStringSubmatch(line); m != nil {
+				for i := len(endpoints) - 1; i >= 0; i-- {
+					if endpoints[i].File != relPath || strings.Contains(endpoints[i].Handler, "::") {
+						break
+					}
+					endpoints[i].Handler = relPath + "::" + m[1]
 				}
 			}
 		}
