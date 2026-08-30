@@ -48,6 +48,9 @@ func BuildAndWriteIndex(latestDir, repoPath string, results map[string]*adapters
 	if err := writeJSON(filepath.Join(indexDir, "by_module.json"), moduleIndex); err != nil {
 		return err
 	}
+	if err := BuildAndWriteEdges(latestDir, results); err != nil {
+		return err
+	}
 	return nil
 }
 
