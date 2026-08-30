@@ -604,15 +604,25 @@ func lockedToolVersions(lock *config.TinkitLock) map[string]string {
 }
 
 // autoConcurrency derives the default parallelism from the available CPUs.
+//
 // Each scan stage spawns an external process that is itself parallel and
-// memory-hungry, so running one per core would exhaust memory on a many-core
-// machine. Halving the CPU count overlaps I/O-bound stages without
-// overwhelming the system; the floor of 1 prevents a single-core VM from
-// deadlocking on the semaphore.
+// memory-hungry, so one stage per core would exhaust memory on a many-core
+// machine. Halving the CPU count overlaps the I/O-bound stages without
+// overwhelming the box.
+//
+// The floor is 4, not 1, because 4 is what this returned unconditionally
+// before it looked at the machine at all. A floor of 1 meant a 4-core laptop
+// -- the commonest machine this runs on -- dropped from four concurrent
+// stages to two, so a change made to use more of a large machine would have
+// quietly halved throughput on a small one. Stages spend nearly all their
+// time waiting on a subprocess, so four in flight was never the constraint.
+//
+// No ceiling is needed: there are nine categories, so the stage count caps
+// this on its own.
 func autoConcurrency() int {
 	n := runtime.NumCPU() / 2
-	if n < 1 {
-		n = 1
+	if n < 4 {
+		n = 4
 	}
 	return n
 }
