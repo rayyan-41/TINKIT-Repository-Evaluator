@@ -72,6 +72,39 @@ type ModuleEntry struct {
 	TotalFiles int    `json:"total_files"`
 }
 
+// EdgeIndex is the co-location edge index: pairs of records that share a
+// location (same file and line, same file, or a finding in an endpoint file).
+// It exists so a consuming agent can answer "what else touches this place in
+// the code?" without opening every shard and joining them — the join Tinkit
+// exists to have already done.
+//
+// Edges are bounded per file to prevent quadratic blowup in large
+// repositories: a file with N findings yields at most N*(N-1)/2 same_file
+// pairs, which can dwarf every other output file combined.
+type EdgeIndex struct {
+	TinkitSchemaVersion string  `json:"tinkit_schema_version"`
+	Edges               []Edge  `json:"edges"`
+}
+
+// Edge is one co-location relationship between two records. The relation
+// names what produced the edge (same_line, same_file, in_endpoint_file);
+// from and to identify the two endpoints; file and line locate them.
+type Edge struct {
+	Relation string       `json:"relation"`
+	File     string       `json:"file"`
+	Line     int          `json:"line"`
+	From     EdgeEndpoint `json:"from"`
+	To       EdgeEndpoint `json:"to"`
+}
+
+// EdgeEndpoint is a compact reference to one endpoint of an edge. Findings
+// use schema.ComputeFindingID; endpoints use a synthetic id derived from
+// method + path + file.
+type EdgeEndpoint struct {
+	Category string `json:"category"`
+	ID       string `json:"id"`
+}
+
 // IndexInfo is the manifest-level pointer to the index, so a consumer discovers
 // it by reading tinkit.json rather than by guessing a filename. Additive and
 // omitempty: a scan that produced no index (or an older schema) serialises with
