@@ -268,3 +268,23 @@ func TestLoadConfig_UnknownKeyPropagatesExitCode(t *testing.T) {
 		t.Errorf("expected exit code %d, got %d", ExitCodeConfigInvalid, ce.ExitCode())
 	}
 }
+
+// The incremental key was deleted because no engine code reads it — a setting
+// that silently does nothing is the same class of defect as a category that
+// silently returns empty. Setting it must now be a hard failure, exit 2.
+func TestParseConfig_IncrementalKeyRejected(t *testing.T) {
+	_, err := ParseConfig([]byte("incremental:\n  enabled: true\n"))
+	if err == nil {
+		t.Fatal("expected hard failure for removed incremental key")
+	}
+	var ce *ConfigError
+	if !errors.As(err, &ce) {
+		t.Fatalf("expected *ConfigError, got %T", err)
+	}
+	if ce.Kind != errUnknownKey {
+		t.Errorf("expected kind %q, got %q", errUnknownKey, ce.Kind)
+	}
+	if ce.Key != "incremental" {
+		t.Errorf("expected key \"incremental\", got %q", ce.Key)
+	}
+}

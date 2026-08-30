@@ -16,7 +16,6 @@ type TinkitConfig struct {
 	CodeQL          CodeQLConfig      `yaml:"codeql"`
 	Concurrency     ConcurrencyConfig `yaml:"concurrency"`
 	Timeouts        TimeoutsConfig    `yaml:"timeouts"`
-	Incremental     IncrementalConfig `yaml:"incremental"`
 	CustomDetectors []CustomDetector  `yaml:"custom_detectors"`
 }
 
@@ -59,10 +58,6 @@ type ConcurrencyConfig struct {
 
 type TimeoutsConfig struct {
 	PerStageSeconds int `yaml:"per_stage_seconds"`
-}
-
-type IncrementalConfig struct {
-	Enabled string `yaml:"enabled"`
 }
 
 type CustomDetector struct {

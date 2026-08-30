@@ -25,15 +25,12 @@ func DefaultConfig() *TinkitConfig {
 		Timeouts: TimeoutsConfig{
 			PerStageSeconds: 600,
 		},
-		Incremental: IncrementalConfig{
-			Enabled: "auto",
-		},
 	}
 }
 
 var ValidTopLevelKeys = []string{
 	"mode", "exclude", "stages", "security", "call_graph", "codeql", "concurrency",
-	"timeouts", "incremental", "custom_detectors",
+	"timeouts", "custom_detectors",
 }
 
 var ValidSecurityKeys = []string{"rules"}
@@ -50,15 +47,11 @@ var ValidConcurrencyKeys = []string{"max_parallel_stages"}
 
 var ValidTimeoutsKeys = []string{"per_stage_seconds"}
 
-var ValidIncrementalKeys = []string{"enabled"}
-
 var ValidCustomDetectorKeys = []string{
 	"name", "category", "grep_pattern", "match_type",
 }
 
 var ValidModeValues = []string{"auto", "fast", "complete"}
-
-var ValidIncrementalValues = []string{"auto", "true", "false"}
 
 // §12 permits "auto" or an explicit integer.
 var ValidConcurrencyValues = []string{"auto", "<positive integer>"}

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -808,5 +809,26 @@ func TestCategorySharding_ManifestAgreesWithDisk(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// autoConcurrency scales with the machine but never drops below the 4 this
+// returned unconditionally before it looked at the machine at all.
+//
+// The upper bound is max(4, NumCPU), not NumCPU: asserting it never exceeds
+// the CPU count would fail on a two-core CI runner, where the floor is
+// deliberately in play. Stages spend nearly all their time waiting on a
+// subprocess, so four in flight on two cores is not the constraint.
+func TestAutoConcurrency(t *testing.T) {
+	got := autoConcurrency()
+	if got < 4 {
+		t.Errorf("autoConcurrency() = %d, want at least the previous default of 4", got)
+	}
+	upper := runtime.NumCPU()
+	if upper < 4 {
+		upper = 4
+	}
+	if got > upper {
+		t.Errorf("autoConcurrency() = %d exceeds max(4, NumCPU()) = %d", got, upper)
 	}
 }
