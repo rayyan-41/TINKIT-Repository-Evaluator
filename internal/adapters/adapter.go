@@ -92,6 +92,12 @@ type CategoryResult struct {
 	// ranking (schema.GitHistoryShard.FileChurn) from Run through to the
 	// shard the scan writes; see git.go's rankFileChurn.
 	FileChurn []schema.FileChurnEntry
+	// DatasetVersion records the identity of the dataset or ruleset an
+	// adapter used, so the manifest's tool_versions can carry it. The
+	// security adapter fills this with either a sha256 digest of local
+	// rule files or a marker that the ruleset was fetched over the
+	// network and is therefore unpinned.
+	DatasetVersion string
 }
 
 // commandFailureReason builds a diagnosable reason string from a failed tool

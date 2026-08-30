@@ -221,6 +221,21 @@ func buildManifest(check *schema.TinkitCheck, cfg *config.TinkitConfig, results 
 		}
 	}
 
+	// An adapter that ran successfully may report a dataset identity the
+	// lockfile does not know about -- the security adapter computes a
+	// ruleset digest at scan time, because the ruleset is not a binary
+	// the lockfile pins. Merging here lets the manifest carry that
+	// identity alongside the lockfile's binary version without requiring
+	// the lockfile to predict it.
+	for cat, result := range results {
+		if result.DatasetVersion == "" {
+			continue
+		}
+		tv := toolVersions[cat]
+		tv.DatasetVersion = result.DatasetVersion
+		toolVersions[cat] = tv
+	}
+
 	manifest := &schema.TinkitManifest{
 		TinkitSchemaVersion: schema.TinkitSchemaVersion,
 		Run: schema.RunInfo{
